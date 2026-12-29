@@ -1,0 +1,134 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidFolder(data, userId) {
+      return data.userId == userId &&
+             data.localId is int && data.localId >= 0 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDocument(data, userId) {
+      return data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('folderName' in data) || (data.folderName is string && data.folderName.size() <= 80)) &&
+             data.docType in ['DOCUMENT', 'ID_CARD', 'BOOK', 'PDF_IMPORT'] &&
+             data.favorite is bool &&
+             data.sensitive is bool &&
+             data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 500 &&
+             data.byteSize is int && data.byteSize >= 0 && data.byteSize <= 500000000 &&
+             data.contentHash is string && data.contentHash.size() >= 8 && data.contentHash.size() <= 128 &&
+             (!('ocrText' in data) || (data.ocrText is string && data.ocrText.size() <= 50000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPage(data, userId) {
+      return data.userId == userId &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             data.filterName is string && data.filterName.size() >= 1 && data.filterName.size() <= 40 &&
+             data.rotationDegrees is int && data.rotationDegrees >= 0 && data.rotationDegrees < 360 &&
+             data.sideLabel in ['FRONT', 'BACK', 'NONE'] &&
+             data.imageBase64 is string && data.imageBase64.size() >= 16 && data.imageBase64.size() <= 680000 &&
+             (!('ocrText' in data) || (data.ocrText is string && data.ocrText.size() <= 15000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBackupSettings(data, userId) {
+      return data.userId == userId &&
+             data.autoBackupEnabled is bool &&
+             data.totalDocuments is int && data.totalDocuments >= 0 && data.totalDocuments <= 10000 &&
+             data.totalBytes is int && data.totalBytes >= 0 &&
+             (!('lastBackupAt' in data) || (data.lastBackupAt is timestamp && data.lastBackupAt <= request.time)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/folders/{folderId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(folderId);
+      allow create: if isOwner(userId) && isValidId(folderId) &&
+                       incoming().keys().hasAll(['userId', 'localId', 'name', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'localId', 'name', 'createdAt', 'updatedAt']) &&
+                       isValidFolder(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(folderId) &&
+                       isValidFolder(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['localId', 'name', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(folderId);
+    }
+
+    match /users/{userId}/documents/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow create: if isOwner(userId) && isValidId(docId) &&
+                       incoming().keys().hasAll(['userId', 'title', 'docType', 'favorite', 'sensitive', 'pageCount', 'byteSize', 'contentHash', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'folderName', 'docType', 'favorite', 'sensitive', 'pageCount', 'byteSize', 'contentHash', 'ocrText', 'createdAt', 'updatedAt']) &&
+                       isValidDocument(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(docId) &&
+                       isValidDocument(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'folderName', 'docType', 'favorite', 'sensitive', 'pageCount', 'byteSize', 'contentHash', 'ocrText', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(docId);
+
+      match /pages/{pageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(docId) && isValidId(pageId);
+        allow create: if isOwner(userId) && isValidId(docId) && isValidId(pageId) &&
+                         incoming().keys().hasAll(['userId', 'orderIndex', 'filterName', 'rotationDegrees', 'sideLabel', 'imageBase64', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orderIndex', 'filterName', 'rotationDegrees', 'sideLabel', 'imageBase64', 'ocrText', 'createdAt', 'updatedAt']) &&
+                         isValidPage(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(docId) && isValidId(pageId) &&
+                         isValidPage(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'filterName', 'rotationDegrees', 'sideLabel', 'imageBase64', 'ocrText', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId) && isValidId(pageId);
+      }
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(settingId);
+      allow create: if isOwner(userId) && isValidId(settingId) &&
+                       incoming().keys().hasAll(['userId', 'autoBackupEnabled', 'totalDocuments', 'totalBytes', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'autoBackupEnabled', 'totalDocuments', 'totalBytes', 'lastBackupAt', 'updatedAt']) &&
+                       isValidBackupSettings(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(settingId) &&
+                       isValidBackupSettings(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['autoBackupEnabled', 'totalDocuments', 'totalBytes', 'lastBackupAt', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(settingId);
+    }
+  }
+}

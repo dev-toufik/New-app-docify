@@ -1,0 +1,454 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Merge
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.model.ScanDocument
+import com.example.ui.ToolsResult
+
+private enum class ActiveToolDialog {
+    MERGE, SPLIT, COMPRESS, EXTRACT, PDF_TO_IMAGES, RENAME, PROTECT, OCR
+}
+
+private data class ToolRowItem(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val onClick: () -> Unit
+)
+
+@Composable
+fun ToolsScreen(
+    documents: List<ScanDocument>,
+    toolsResult: ToolsResult?,
+    onClearResult: () -> Unit,
+    onCopyText: (String) -> Unit,
+    onImagesToPdf: () -> Unit,
+    onImportPdf: () -> Unit,
+    onMerge: (List<Long>, String) -> Unit,
+    onSplit: (Long, Int) -> Unit,
+    onCompress: (Long, Int) -> Unit,
+    onExtract: (Long, List<Int>, String) -> Unit,
+    onPdfToImages: (Long) -> Unit,
+    onRename: (Long, String) -> Unit,
+    onProtect: (Long, String) -> Unit,
+    onRunOcr: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var activeDialog by remember { mutableStateOf<ActiveToolDialog?>(null) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 4.dp)) {
+                Text("Tools", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "All processing happens offline on your device",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        item {
+            ToolGroupSection(
+                header = "Smart Text & Import",
+                items = listOf(
+                    ToolRowItem("Recognize Text (OCR)", "Extract copyable text offline", Icons.Outlined.TextFields, "tool_ocr") { activeDialog = ActiveToolDialog.OCR },
+                    ToolRowItem("Images to PDF", "Combine gallery photos into a PDF", Icons.Outlined.PhotoLibrary, "tool_images_to_pdf", onImagesToPdf),
+                    ToolRowItem("Import Existing PDF", "Open and edit a PDF from device", Icons.Outlined.PictureAsPdf, "tool_import_pdf", onImportPdf)
+                )
+            )
+        }
+
+        item {
+            ToolGroupSection(
+                header = "PDF Utilities",
+                items = listOf(
+                    ToolRowItem("Merge PDFs", "Join multiple documents into one", Icons.Outlined.Merge, "tool_merge") { activeDialog = ActiveToolDialog.MERGE },
+                    ToolRowItem("Split PDF", "Divide a document into two parts", Icons.Outlined.CallSplit, "tool_split") { activeDialog = ActiveToolDialog.SPLIT },
+                    ToolRowItem("Extract Pages", "Save selected pages as a new PDF", Icons.Outlined.FilterNone, "tool_extract") { activeDialog = ActiveToolDialog.EXTRACT },
+                    ToolRowItem("Compress PDF", "Reduce size for quick sharing", Icons.Outlined.Compress, "tool_compress") { activeDialog = ActiveToolDialog.COMPRESS },
+                    ToolRowItem("PDF to Images", "Export every page as JPG in a ZIP", Icons.Outlined.Image, "tool_pdf_to_images") { activeDialog = ActiveToolDialog.PDF_TO_IMAGES }
+                )
+            )
+        }
+
+        item {
+            ToolGroupSection(
+                header = "Security & Manage",
+                items = listOf(
+                    ToolRowItem("Password Protect", "Encrypt PDF with RC4-128 password", Icons.Outlined.Lock, "tool_protect") { activeDialog = ActiveToolDialog.PROTECT },
+                    ToolRowItem("Rename Document", "Quickly rename any saved file", Icons.Outlined.DriveFileRenameOutline, "tool_rename") { activeDialog = ActiveToolDialog.RENAME }
+                )
+            )
+        }
+    }
+
+    toolsResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = onClearResult,
+            title = { Text(result.title) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(result.text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onCopyText(result.text) }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copy")
+                }
+            },
+            dismissButton = { TextButton(onClick = onClearResult) { Text("Close") } }
+        )
+    }
+
+    when (activeDialog) {
+        ActiveToolDialog.MERGE -> MergeDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { ids, title ->
+            onMerge(ids, title); activeDialog = null
+        })
+        ActiveToolDialog.SPLIT -> SplitDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { id, page ->
+            onSplit(id, page); activeDialog = null
+        })
+        ActiveToolDialog.COMPRESS -> CompressDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { id, q ->
+            onCompress(id, q); activeDialog = null
+        })
+        ActiveToolDialog.EXTRACT -> ExtractDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { id, pages, title ->
+            onExtract(id, pages, title); activeDialog = null
+        })
+        ActiveToolDialog.PDF_TO_IMAGES -> SingleDocPickerDialog("Export Pages as Images (ZIP)", documents, { activeDialog = null }) { doc ->
+            onPdfToImages(doc.id); activeDialog = null
+        }
+        ActiveToolDialog.RENAME -> RenameToolDialog(documents, { activeDialog = null }) { id, title ->
+            onRename(id, title); activeDialog = null
+        }
+        ActiveToolDialog.PROTECT -> ProtectPdfDialog(documents, { activeDialog = null }) { id, pwd ->
+            onProtect(id, pwd); activeDialog = null
+        }
+        ActiveToolDialog.OCR -> SingleDocPickerDialog("Recognize Text (OCR)", documents, { activeDialog = null }) { doc ->
+            onRunOcr(doc.id); activeDialog = null
+        }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun ToolGroupSection(
+    header: String,
+    items: List<ToolRowItem>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = header.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column {
+                items.forEachIndexed { idx, item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = item.onClick)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag(item.testTag),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    if (idx < items.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 64.dp),
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleDocPickerDialog(
+    title: String,
+    documents: List<ScanDocument>,
+    onDismiss: () -> Unit,
+    onPick: (ScanDocument) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            if (documents.isEmpty()) Text("No documents saved yet. Scan a document first.")
+            else LazyColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(documents, key = { it.id }) { doc ->
+                    TextButton(onClick = { onPick(doc) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${doc.title} (${doc.pageCount}p)", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun MergeDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (List<Long>, String) -> Unit) {
+    val selected = remember { mutableStateListOf<Long>() }
+    var title by remember { mutableStateOf("Merged Document") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Merge Documents") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Output name") }, singleLine = true)
+                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    items(documents, key = { it.id }) { doc ->
+                        val checked = doc.id in selected
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(checked = checked, onCheckedChange = { if (it) selected.add(doc.id) else selected.remove(doc.id) })
+                            Text("${doc.title} (${doc.pageCount}p)", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected.toList(), title) }, enabled = selected.size >= 2) { Text("Merge") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun SplitDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, Int) -> Unit) {
+    val eligible = documents.filter { it.pageCount >= 2 }
+    var chosen by remember { mutableStateOf(eligible.firstOrNull()) }
+    var splitAfter by remember { mutableStateOf("1") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Split Document") },
+        text = {
+            if (eligible.isEmpty()) Text("You need a document with at least 2 pages to split.")
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Selected: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
+                eligible.forEach { d ->
+                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
+                }
+                OutlinedTextField(
+                    value = splitAfter,
+                    onValueChange = { splitAfter = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Split after page #") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = chosen != null && (splitAfter.toIntOrNull() ?: 0) >= 1,
+                onClick = { chosen?.let { onConfirm(it.id, splitAfter.toIntOrNull() ?: 1) } }
+            ) { Text("Split") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ExtractDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, List<Int>, String) -> Unit) {
+    var chosen by remember { mutableStateOf(documents.firstOrNull()) }
+    var pageInput by remember { mutableStateOf("1") }
+    var title by remember { mutableStateOf("Extracted Pages") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Extract Pages") },
+        text = {
+            if (documents.isEmpty()) Text("No documents saved yet.")
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
+                documents.take(5).forEach { d ->
+                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
+                }
+                OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Pages (e.g. 1,3,4)") }, singleLine = true)
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("New document name") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val pages = pageInput.split(",").mapNotNull { it.trim().toIntOrNull() }
+                chosen?.let { onConfirm(it.id, pages, title) }
+            }, enabled = chosen != null) { Text("Extract") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun CompressDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, Int) -> Unit) {
+    var chosen by remember { mutableStateOf(documents.firstOrNull()) }
+    var quality by remember { mutableFloatStateOf(55f) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Compress PDF") },
+        text = {
+            if (documents.isEmpty()) Text("No documents saved yet.")
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
+                documents.take(5).forEach { d ->
+                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
+                }
+                Text("JPEG Quality: ${quality.toInt()}% (lower = smaller file)")
+                Slider(value = quality, onValueChange = { quality = it }, valueRange = 35f..90f)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { chosen?.let { onConfirm(it.id, quality.toInt()) } }, enabled = chosen != null) { Text("Compress & Share") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ProtectPdfDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, String) -> Unit) {
+    var chosen by remember { mutableStateOf(documents.firstOrNull()) }
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Password Protect PDF") },
+        text = {
+            if (documents.isEmpty()) Text("No documents saved yet.")
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
+                documents.take(5).forEach { d ->
+                    TextButton(onClick = { chosen = d }) { Text(d.title) }
+                }
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("PDF Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { chosen?.let { onConfirm(it.id, password) } }, enabled = chosen != null && password.isNotBlank()) { Text("Export Encrypted") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun RenameToolDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, String) -> Unit) {
+    var chosen by remember { mutableStateOf(documents.firstOrNull()) }
+    var text by remember(chosen?.id) { mutableStateOf(chosen?.title.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename Document") },
+        text = {
+            if (documents.isEmpty()) Text("No documents saved yet.")
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                documents.take(5).forEach { d ->
+                    TextButton(onClick = { chosen = d }) { Text(d.title) }
+                }
+                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("New name") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { chosen?.let { onConfirm(it.id, text) } }, enabled = chosen != null && text.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

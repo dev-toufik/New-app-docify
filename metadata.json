@@ -1,0 +1,6 @@
+{
+  "name": "Docify",
+  "description": "Private on-device document scanner with edge detection, corner crop, crisp black-and-white enhancement, page reordering, and PDF export. No ads or login.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

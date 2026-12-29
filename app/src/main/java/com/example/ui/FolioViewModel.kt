@@ -1,0 +1,1281 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.cloud.AuthManager
+import com.example.cloud.BackupProgress
+import com.example.cloud.BackupSummaryStats
+import com.example.cloud.CloudBackupRepository
+import com.example.cloud.CloudDocumentSummary
+import com.example.data.AppPrefs
+import com.example.data.DocifySettings
+import com.example.data.FolioDatabase
+import com.example.data.ScanRepository
+import com.example.imaging.DocumentProcessor
+import com.example.imaging.EdgeDetector
+import com.example.imaging.OcrEngine
+import com.example.imaging.PdfExporter
+import com.example.model.CornerHandle
+import com.example.model.CropQuad
+import com.example.model.DocType
+import com.example.model.DraftState
+import com.example.model.ExportFormat
+import com.example.model.ExportOptions
+import com.example.model.IdCardLayout
+import com.example.model.IdCardSession
+import com.example.model.IdCardType
+import com.example.model.LibraryTab
+import com.example.model.NormPoint
+import com.example.model.PendingPageEdit
+import com.example.model.ScanDocument
+import com.example.model.ScanFilter
+import com.example.model.ScanFolder
+import com.example.model.ScanMode
+import com.example.model.ScanPage
+import com.example.model.SortOption
+import com.example.model.ThemePreference
+import com.example.model.sanitizeFileStem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed interface ScreenRoute {
+    data object Home : ScreenRoute
+    data object Library : ScreenRoute
+    data object Tools : ScreenRoute
+    data object Settings : ScreenRoute
+    data object Backup : ScreenRoute
+    data class Camera(
+        val targetDocumentId: Long? = null,
+        val mode: ScanMode = ScanMode.DOCUMENT,
+        val idSide: String = "NONE"
+    ) : ScreenRoute
+    data object Crop : ScreenRoute
+    data object Enhance : ScreenRoute
+    data object IdCardSetup : ScreenRoute
+    data object IdCardPreview : ScreenRoute
+    data class Document(val documentId: Long) : ScreenRoute
+    data class PagePreview(val documentId: Long, val initialPageIndex: Int) : ScreenRoute
+}
+
+sealed interface UiEvent {
+    data class ShowMessage(val message: String) : UiEvent
+    data class ShareFile(val file: File, val mimeType: String, val title: String) : UiEvent
+    data class RequestSaveFile(val suggestedName: String, val mimeType: String, val docId: Long) : UiEvent
+    data object LaunchGalleryPicker : UiEvent
+    data object LaunchImagesToPdfPicker : UiEvent
+    data object LaunchPdfImportPicker : UiEvent
+}
+
+data class DocumentUndoSnapshot(
+    val documentId: Long,
+    val title: String,
+    val orderedPageIds: List<Long>
+)
+
+data class ToolsResult(
+    val title: String,
+    val text: String,
+    val outputFile: File? = null,
+    val mimeType: String = "application/pdf"
+)
+
+class FolioViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = FolioDatabase.getInstance(application)
+    val repository = ScanRepository(application, database.scanDao())
+    val prefs = AppPrefs(application)
+    private val cloudRepo = CloudBackupRepository(application)
+
+    val settings: StateFlow<DocifySettings> = prefs.settings
+    val allDocuments: StateFlow<List<ScanDocument>> = repository.documentsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val folders: StateFlow<List<ScanFolder>> = repository.foldersFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val draft: StateFlow<DraftState?> = repository.draftFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _libraryTab = MutableStateFlow(LibraryTab.ALL)
+    val libraryTab: StateFlow<LibraryTab> = _libraryTab.asStateFlow()
+
+    private val _selectedFolderId = MutableStateFlow<Long?>(null)
+    val selectedFolderId: StateFlow<Long?> = _selectedFolderId.asStateFlow()
+
+    private val _sortOption = MutableStateFlow(SortOption.DATE_DESC)
+    val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
+
+    private val _isGridView = MutableStateFlow(true)
+    val isGridView: StateFlow<Boolean> = _isGridView.asStateFlow()
+
+    private val _route = MutableStateFlow<ScreenRoute>(ScreenRoute.Home)
+    val route: StateFlow<ScreenRoute> = _route.asStateFlow()
+
+    private val _activeScanMode = MutableStateFlow(ScanMode.DOCUMENT)
+    val activeScanMode: StateFlow<ScanMode> = _activeScanMode.asStateFlow()
+
+    private val _pendingEdit = MutableStateFlow<PendingPageEdit?>(null)
+    val pendingEdit: StateFlow<PendingPageEdit?> = _pendingEdit.asStateFlow()
+
+    private val _idCardSession = MutableStateFlow(IdCardSession())
+    val idCardSession: StateFlow<IdCardSession> = _idCardSession.asStateFlow()
+
+    private val _isProcessing = MutableStateFlow(false)
+    val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+
+    private val _processingLabel = MutableStateFlow("")
+    val processingLabel: StateFlow<String> = _processingLabel.asStateFlow()
+
+    private val _ocrRunning = MutableStateFlow(false)
+    val ocrRunning: StateFlow<Boolean> = _ocrRunning.asStateFlow()
+
+    private val _showExportSheetForDocId = MutableStateFlow<Long?>(null)
+    val showExportSheetForDocId: StateFlow<Long?> = _showExportSheetForDocId.asStateFlow()
+
+    private val _pendingExportOptions = MutableStateFlow(ExportOptions())
+    val pendingExportOptions: StateFlow<ExportOptions> = _pendingExportOptions.asStateFlow()
+
+    private val _cloudDocuments = MutableStateFlow<List<CloudDocumentSummary>>(emptyList())
+    val cloudDocuments: StateFlow<List<CloudDocumentSummary>> = _cloudDocuments.asStateFlow()
+
+    private val _backupProgress = MutableStateFlow(BackupProgress())
+    val backupProgress: StateFlow<BackupProgress> = _backupProgress.asStateFlow()
+
+    private val _backupStats = MutableStateFlow(BackupSummaryStats())
+    val backupStats: StateFlow<BackupSummaryStats> = _backupStats.asStateFlow()
+
+    private val _isCloudLoading = MutableStateFlow(false)
+    val isCloudLoading: StateFlow<Boolean> = _isCloudLoading.asStateFlow()
+
+    private val _toolsResult = MutableStateFlow<ToolsResult?>(null)
+    val toolsResult: StateFlow<ToolsResult?> = _toolsResult.asStateFlow()
+
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+
+    private val undoStack = ArrayDeque<DocumentUndoSnapshot>()
+    private val redoStack = ArrayDeque<DocumentUndoSnapshot>()
+
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 10)
+    val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+    private var previewJob: Job? = null
+    private var lastReturnTab: ScreenRoute = ScreenRoute.Home
+
+    val filteredDocuments: StateFlow<List<ScanDocument>> = combine(
+        allDocuments,
+        _searchQuery,
+        _libraryTab,
+        _selectedFolderId,
+        _sortOption
+    ) { docs, query, tab, folderId, sort ->
+        val q = query.trim().lowercase()
+        val byTab = when (tab) {
+            LibraryTab.ALL -> docs
+            LibraryTab.RECENT -> docs.sortedByDescending { it.updatedAt }.take(20)
+            LibraryTab.FAVORITES -> docs.filter { it.isFavorite }
+            LibraryTab.FOLDERS -> if (folderId != null) docs.filter { it.folderId == folderId } else docs
+        }
+        val byQuery = if (q.isEmpty()) byTab else byTab.filter {
+            it.title.lowercase().contains(q) || it.ocrText.lowercase().contains(q)
+        }
+        when (sort) {
+            SortOption.DATE_DESC -> byQuery.sortedByDescending { it.updatedAt }
+            SortOption.NAME_ASC -> byQuery.sortedBy { it.title.lowercase() }
+            SortOption.SIZE_DESC -> byQuery.sortedByDescending { it.totalByteSize }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // --- Navigation ---
+    fun navigateToTab(tab: ScreenRoute) {
+        if (tab is ScreenRoute.Home || tab is ScreenRoute.Library || tab is ScreenRoute.Tools || tab is ScreenRoute.Settings) {
+            lastReturnTab = tab
+            _route.value = tab
+        }
+    }
+
+    fun openBackupScreen() {
+        _route.value = ScreenRoute.Backup
+        if (AuthManager.state.value.user != null) {
+            refreshCloudBackupInfo()
+        }
+    }
+
+    fun goBackFromSubScreen() {
+        _route.value = when (val current = _route.value) {
+            is ScreenRoute.Backup -> ScreenRoute.Settings
+            is ScreenRoute.IdCardPreview -> ScreenRoute.IdCardSetup
+            is ScreenRoute.IdCardSetup -> lastReturnTab
+            is ScreenRoute.Document -> {
+                if (lastReturnTab is ScreenRoute.Library) ScreenRoute.Library else ScreenRoute.Home
+            }
+            is ScreenRoute.PagePreview -> ScreenRoute.Document(current.documentId)
+            is ScreenRoute.Camera -> {
+                val target = current.targetDocumentId
+                when {
+                    current.mode == ScanMode.ID_CARD -> ScreenRoute.IdCardSetup
+                    target != null -> ScreenRoute.Document(target)
+                    else -> lastReturnTab
+                }
+            }
+            is ScreenRoute.Crop -> {
+                val edit = _pendingEdit.value
+                when {
+                    edit?.existingPageId != null && edit.documentId != null -> ScreenRoute.Document(edit.documentId)
+                    edit?.docType == DocType.ID_CARD -> ScreenRoute.IdCardSetup
+                    edit?.documentId != null -> ScreenRoute.Document(edit.documentId)
+                    else -> lastReturnTab
+                }
+            }
+            is ScreenRoute.Enhance -> ScreenRoute.Crop
+            else -> ScreenRoute.Home
+        }
+    }
+
+    // --- Search & Library Controls ---
+    fun onSearchQueryChange(query: String) { _searchQuery.value = query }
+    fun setLibraryTab(tab: LibraryTab) {
+        _libraryTab.value = tab
+        if (tab != LibraryTab.FOLDERS) _selectedFolderId.value = null
+    }
+    fun selectFolder(folderId: Long?) {
+        _selectedFolderId.value = folderId
+        _libraryTab.value = LibraryTab.FOLDERS
+    }
+    fun setSortOption(sort: SortOption) { _sortOption.value = sort }
+    fun toggleGridView() { _isGridView.value = !_isGridView.value }
+
+    // --- Settings ---
+    fun setThemePreference(pref: ThemePreference) = prefs.setTheme(pref)
+    fun setAutoCapture(enabled: Boolean) = prefs.setAutoCapture(enabled)
+    fun setDefaultFilter(filter: ScanFilter) = prefs.setDefaultFilter(filter)
+    fun setAppLock(enabled: Boolean) = prefs.setAppLock(enabled)
+    fun setAutoBackup(enabled: Boolean) {
+        prefs.setAutoBackup(enabled)
+        if (AuthManager.state.value.user != null) {
+            viewModelScope.launch {
+                cloudRepo.saveBackupSettings(enabled, _backupStats.value)
+            }
+        }
+    }
+    fun setBackupConsent(given: Boolean) = prefs.setBackupConsent(given)
+
+    // --- Scanning Entry Points ---
+    fun startCameraScan(mode: ScanMode = ScanMode.DOCUMENT, targetDocumentId: Long? = null, idSide: String = "NONE") {
+        _activeScanMode.value = mode
+        _route.value = ScreenRoute.Camera(targetDocumentId = targetDocumentId, mode = mode, idSide = idSide)
+    }
+
+    fun startIdCardWorkflow() {
+        _idCardSession.value = IdCardSession()
+        _route.value = ScreenRoute.IdCardSetup
+    }
+
+    fun selectIdCardType(type: IdCardType) {
+        _idCardSession.value = _idCardSession.value.copy(cardType = type)
+    }
+
+    fun captureIdCardSide(isBack: Boolean) {
+        _idCardSession.value = _idCardSession.value.copy(capturingBack = isBack)
+        startCameraScan(mode = ScanMode.ID_CARD, idSide = if (isBack) "BACK" else "FRONT")
+    }
+
+    fun updateIdCardLayout(layout: IdCardLayout) {
+        _idCardSession.value = _idCardSession.value.copy(layout = layout)
+    }
+
+    fun openIdCardPreview() {
+        _route.value = ScreenRoute.IdCardPreview
+    }
+
+    fun requestGalleryImport(targetDocumentId: Long? = null) {
+        _activeScanMode.value = ScanMode.DOCUMENT
+        _pendingEdit.value = null
+        _route.value = if (targetDocumentId != null) ScreenRoute.Document(targetDocumentId) else _route.value
+        _events.tryEmit(UiEvent.LaunchGalleryPicker)
+    }
+
+    fun requestImagesToPdf() {
+        _events.tryEmit(UiEvent.LaunchImagesToPdfPicker)
+    }
+
+    fun requestPdfImport() {
+        _events.tryEmit(UiEvent.LaunchPdfImportPicker)
+    }
+
+    fun openDocument(documentId: Long) {
+        undoStack.clear()
+        redoStack.clear()
+        _canUndo.value = false
+        _canRedo.value = false
+        _route.value = ScreenRoute.Document(documentId)
+    }
+
+    fun openPagePreview(documentId: Long, index: Int) {
+        _route.value = ScreenRoute.PagePreview(documentId, index)
+    }
+
+    // --- Draft Recovery ---
+    fun resumeDraft() {
+        val d = draft.value ?: return
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(d.rawImagePath, maxDimension = 1800) }
+            if (bmp == null) {
+                repository.clearDraft()
+                _events.tryEmit(UiEvent.ShowMessage("Draft image is no longer available"))
+                return@launch
+            }
+            val w = bmp.width
+            val h = bmp.height
+            bmp.recycle()
+            _pendingEdit.value = PendingPageEdit(
+                documentId = d.documentId,
+                existingPageId = null,
+                rawImagePath = d.rawImagePath,
+                imageWidth = w,
+                imageHeight = h,
+                quad = d.quad,
+                filter = d.filter,
+                docType = d.docType,
+                sideLabel = d.sideLabel,
+                isSensitive = d.docType == DocType.ID_CARD
+            )
+            _route.value = ScreenRoute.Crop
+        }
+    }
+
+    fun discardDraft() {
+        viewModelScope.launch { repository.clearDraft() }
+    }
+
+    // --- Capture & Import Handlers ---
+    fun onCameraPhotoCaptured(rawFile: File, targetDocumentId: Long?, mode: ScanMode, idSide: String) {
+        viewModelScope.launch {
+            setBusy(true, if (mode == ScanMode.BOOK) "Splitting book spread..." else "Detecting page edges...")
+            val dims = DocumentProcessor.normalizeCapturedFile(rawFile, maxDimension = 2200)
+            if (dims == null) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not read captured photo"))
+                return@launch
+            }
+
+            // Book spread mode: split left & right halves into two pages directly!
+            if (mode == ScanMode.BOOK) {
+                val leftFile = repository.newStagingRawFile()
+                val rightFile = repository.newStagingRawFile()
+                val splitOk = DocumentProcessor.splitBookSpread(rawFile, leftFile, rightFile)
+                if (splitOk) {
+                    val leftProc = repository.newStagingPreviewFile()
+                    val rightProc = repository.newStagingPreviewFile()
+                    val filter = prefs.settings.value.defaultFilter
+                    DocumentProcessor.processPage(leftFile.absolutePath, CropQuad.full(), filter, 0.56f, 0, leftProc)
+                    DocumentProcessor.processPage(rightFile.absolutePath, CropQuad.full(), filter, 0.56f, 0, rightProc)
+                    val docId = if (targetDocumentId != null) {
+                        repository.saveNewOrUpdatedPage(targetDocumentId, null, leftFile.absolutePath, leftProc.absolutePath, CropQuad.full(), filter, 0.56f, docType = DocType.BOOK)
+                        repository.saveNewOrUpdatedPage(targetDocumentId, null, rightFile.absolutePath, rightProc.absolutePath, CropQuad.full(), filter, 0.56f, docType = DocType.BOOK)
+                    } else {
+                        repository.createDocumentFromImages(
+                            title = "Book Spread",
+                            imageFiles = listOf(leftProc to "NONE", rightProc to "NONE"),
+                            docType = DocType.BOOK,
+                            filter = filter
+                        )
+                    }
+                    runCatching { rawFile.delete() }
+                    runCatching { leftFile.delete() }
+                    runCatching { rightFile.delete() }
+                    runCatching { leftProc.delete() }
+                    runCatching { rightProc.delete() }
+                    setBusy(false)
+                    openDocument(docId)
+                    _events.tryEmit(UiEvent.ShowMessage("Book spread split into 2 pages"))
+                    return@launch
+                }
+            }
+
+            // Quick Scan skips crop editor when edges are clear and saves immediately
+            val detected = withContext(Dispatchers.Default) {
+                val bmp = DocumentProcessor.decodeBitmap(rawFile.absolutePath, maxDimension = 420)
+                try { bmp?.let { EdgeDetector.detectFromBitmap(it, maxSide = 220) } } finally { bmp?.recycle() }
+            }
+            val initialQuad = detected ?: CropQuad.defaultInset(0.08f)
+
+            if (mode == ScanMode.QUICK_SCAN && targetDocumentId == null) {
+                val proc = repository.newStagingPreviewFile()
+                val filter = prefs.settings.value.defaultFilter
+                val ok = DocumentProcessor.processPage(rawFile.absolutePath, initialQuad, filter, 0.58f, 0, proc)
+                setBusy(false)
+                if (ok) {
+                    val docId = repository.saveNewOrUpdatedPage(
+                        documentId = null, existingPageId = null,
+                        rawSourcePath = rawFile.absolutePath, processedSourcePath = proc.absolutePath,
+                        quad = initialQuad, filter = filter, clarity = 0.58f, docType = DocType.DOCUMENT
+                    )
+                    openDocument(docId)
+                    _events.tryEmit(UiEvent.ShowMessage("Quick scan saved"))
+                } else {
+                    _events.tryEmit(UiEvent.ShowMessage("Could not process page"))
+                }
+                return@launch
+            }
+
+            val isId = mode == ScanMode.ID_CARD
+            val defaultFilter = if (isId) ScanFilter.COLOR_DOCUMENT else prefs.settings.value.defaultFilter
+            val edit = PendingPageEdit(
+                documentId = targetDocumentId,
+                existingPageId = null,
+                rawImagePath = rawFile.absolutePath,
+                imageWidth = dims.first,
+                imageHeight = dims.second,
+                quad = initialQuad,
+                filter = defaultFilter,
+                sideLabel = idSide,
+                docType = if (isId) DocType.ID_CARD else DocType.DOCUMENT,
+                isSensitive = isId
+            )
+            _pendingEdit.value = edit
+            repository.saveDraft(rawFile.absolutePath, targetDocumentId, edit.docType, idSide, initialQuad, defaultFilter)
+            setBusy(false)
+            _route.value = ScreenRoute.Crop
+        }
+    }
+
+    fun onGalleryImagesPicked(uris: List<Uri>, targetDocumentId: Long? = null, asDirectPdfDoc: Boolean = false) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            setBusy(true, if (asDirectPdfDoc) "Converting images to PDF document..." else "Importing ${uris.size} photo(s)...")
+            val ctx = getApplication<Application>()
+            if (uris.size == 1 && !asDirectPdfDoc) {
+                val rawFile = repository.newStagingRawFile()
+                val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uris.first(), rawFile, maxDimension = 2200)
+                if (dims == null) {
+                    setBusy(false)
+                    _events.tryEmit(UiEvent.ShowMessage("Could not import selected photo"))
+                    return@launch
+                }
+                val detected = withContext(Dispatchers.Default) {
+                    val bmp = DocumentProcessor.decodeBitmap(rawFile.absolutePath, maxDimension = 420)
+                    try { bmp?.let { EdgeDetector.detectFromBitmap(it, maxSide = 220) } } finally { bmp?.recycle() }
+                }
+                val filter = prefs.settings.value.defaultFilter
+                val quad = detected ?: CropQuad.defaultInset(0.08f)
+                val edit = PendingPageEdit(
+                    documentId = targetDocumentId,
+                    existingPageId = null,
+                    rawImagePath = rawFile.absolutePath,
+                    imageWidth = dims.first,
+                    imageHeight = dims.second,
+                    quad = quad,
+                    filter = filter
+                )
+                _pendingEdit.value = edit
+                repository.saveDraft(rawFile.absolutePath, targetDocumentId, DocType.DOCUMENT, "NONE", quad, filter)
+                setBusy(false)
+                _route.value = ScreenRoute.Crop
+            } else {
+                val files = mutableListOf<Pair<File, String>>()
+                for (uri in uris) {
+                    val tmp = repository.newStagingRawFile()
+                    val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uri, tmp, maxDimension = 1800)
+                    if (dims != null) files.add(tmp to "NONE")
+                }
+                if (files.isEmpty()) {
+                    setBusy(false)
+                    _events.tryEmit(UiEvent.ShowMessage("No readable images selected"))
+                    return@launch
+                }
+                val docId = repository.createDocumentFromImages(
+                    title = if (asDirectPdfDoc) "Images PDF (${files.size}p)" else "Imported (${files.size}p)",
+                    imageFiles = files,
+                    docType = DocType.DOCUMENT,
+                    filter = ScanFilter.ORIGINAL
+                )
+                files.forEach { runCatching { it.first.delete() } }
+                setBusy(false)
+                openDocument(docId)
+                _events.tryEmit(UiEvent.ShowMessage("Added ${files.size} page(s)"))
+            }
+        }
+    }
+
+    fun onPdfPickedForImport(uri: Uri) {
+        viewModelScope.launch {
+            setBusy(true, "Importing PDF pages...")
+            val ctx = getApplication<Application>()
+            val rendered = PdfExporter.renderPdfUriToImages(ctx, uri, repository.stagingDir, maxDimension = 1750)
+            if (rendered.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not open PDF (password-protected or unsupported)"))
+                return@launch
+            }
+            val title = queryDisplayName(ctx, uri)?.removeSuffix(".pdf") ?: "Imported PDF"
+            val docId = repository.createDocumentFromImages(
+                title = title,
+                imageFiles = rendered.map { it to "NONE" },
+                docType = DocType.PDF_IMPORT,
+                filter = ScanFilter.ORIGINAL
+            )
+            rendered.forEach { runCatching { it.delete() } }
+            setBusy(false)
+            openDocument(docId)
+            _events.tryEmit(UiEvent.ShowMessage("Imported ${rendered.size} PDF page(s)"))
+        }
+    }
+
+    // --- Crop & Enhance ---
+    fun updateCorner(handle: CornerHandle, point: NormPoint) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(quad = current.quad.withCorner(handle, point))
+        _pendingEdit.value = updated
+    }
+
+    fun autoDetectCropEdges() {
+        val current = _pendingEdit.value ?: return
+        viewModelScope.launch {
+            setBusy(true, "Finding page edges...")
+            val detected = withContext(Dispatchers.Default) {
+                val bmp = DocumentProcessor.decodeBitmap(current.rawImagePath, maxDimension = 460)
+                try { bmp?.let { EdgeDetector.detectFromBitmap(it, maxSide = 220) } } finally { bmp?.recycle() }
+            }
+            setBusy(false)
+            if (detected != null) {
+                _pendingEdit.value = current.copy(quad = detected)
+                _events.tryEmit(UiEvent.ShowMessage("Page edges updated"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("No clear edges found — drag corners manually"))
+            }
+        }
+    }
+
+    fun setFullPageCrop() {
+        val current = _pendingEdit.value ?: return
+        _pendingEdit.value = current.copy(quad = CropQuad.full())
+    }
+
+    fun rotatePendingPage(deltaDegrees: Int) {
+        val current = _pendingEdit.value ?: return
+        val newRot = ((current.rotationDegrees + deltaDegrees) % 360 + 360) % 360
+        val updated = current.copy(rotationDegrees = newRot)
+        _pendingEdit.value = updated
+        if (_route.value is ScreenRoute.Enhance) {
+            regenerateEnhancePreview(updated)
+        }
+    }
+
+    fun proceedToEnhance() {
+        val current = _pendingEdit.value ?: return
+        if (!current.quad.isValidConvex(minArea = 0.01f)) {
+            _events.tryEmit(UiEvent.ShowMessage("Adjust corners into a valid rectangle"))
+            return
+        }
+        viewModelScope.launch {
+            repository.saveDraft(current.rawImagePath, current.documentId, current.docType, current.sideLabel, current.quad, current.filter)
+        }
+        _route.value = ScreenRoute.Enhance
+        regenerateEnhancePreview(current)
+    }
+
+    fun setPendingFilter(filter: ScanFilter) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(filter = filter)
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated)
+    }
+
+    fun setPendingClarity(clarity: Float) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(clarity = clarity.coerceIn(0f, 1f))
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated, debounceMs = 90L)
+    }
+
+    fun setPendingBrightness(brightness: Float) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(brightness = brightness.coerceIn(-1f, 1f))
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated, debounceMs = 90L)
+    }
+
+    fun setPendingContrast(contrast: Float) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(contrast = contrast.coerceIn(0.5f, 2f))
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated, debounceMs = 90L)
+    }
+
+    fun setPendingSharpness(sharpness: Float) {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(sharpness = sharpness.coerceIn(0f, 1f))
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated, debounceMs = 90L)
+    }
+
+    fun resetEnhancementsToOriginal() {
+        val current = _pendingEdit.value ?: return
+        val updated = current.copy(
+            filter = ScanFilter.ORIGINAL,
+            clarity = 0.55f,
+            brightness = 0f,
+            contrast = 1f,
+            sharpness = 0f
+        )
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated)
+    }
+
+    private fun regenerateEnhancePreview(edit: PendingPageEdit, debounceMs: Long = 0L) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            setBusy(true, "Applying ${edit.filter.displayLabel}...")
+            val outFile = repository.newStagingPreviewFile()
+            val ok = DocumentProcessor.processPage(
+                rawImagePath = edit.rawImagePath,
+                quad = edit.quad,
+                filter = edit.filter,
+                clarity = edit.clarity,
+                rotationDegrees = edit.rotationDegrees,
+                outputFile = outFile,
+                brightness = edit.brightness,
+                contrast = edit.contrast,
+                sharpness = edit.sharpness,
+                maxDimension = 1400
+            )
+            setBusy(false)
+            if (ok) {
+                val old = _pendingEdit.value?.processedPreviewPath
+                _pendingEdit.value = _pendingEdit.value?.copy(processedPreviewPath = outFile.absolutePath)
+                if (old != null && old != outFile.absolutePath && old.startsWith(repository.stagingDir.absolutePath)) {
+                    runCatching { File(old).delete() }
+                }
+            }
+        }
+    }
+
+    fun commitPendingPage() {
+        val current = _pendingEdit.value ?: return
+        previewJob?.cancel()
+        viewModelScope.launch {
+            setBusy(true, "Saving page...")
+            val finalFile = repository.newStagingPreviewFile()
+            val ok = DocumentProcessor.processPage(
+                rawImagePath = current.rawImagePath,
+                quad = current.quad,
+                filter = current.filter,
+                clarity = current.clarity,
+                rotationDegrees = current.rotationDegrees,
+                outputFile = finalFile,
+                brightness = current.brightness,
+                contrast = current.contrast,
+                sharpness = current.sharpness,
+                maxDimension = 1850
+            )
+            if (!ok) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Failed to save straightened page"))
+                return@launch
+            }
+
+            // Route ID Card side back into the guided ID Card workflow
+            if (current.docType == DocType.ID_CARD && current.existingPageId == null && current.documentId == null) {
+                val dest = File(repository.stagingDir, "id_${current.sideLabel}_${System.currentTimeMillis()}.jpg")
+                finalFile.copyTo(dest, overwrite = true)
+                val rawDest = File(repository.stagingDir, "id_raw_${current.sideLabel}_${System.currentTimeMillis()}.jpg")
+                File(current.rawImagePath).copyTo(rawDest, overwrite = true)
+                val session = _idCardSession.value
+                _idCardSession.value = if (current.sideLabel == "BACK" || session.capturingBack) {
+                    session.copy(backRawPath = rawDest.absolutePath, backProcessedPath = dest.absolutePath, backQuad = current.quad, backFilter = current.filter)
+                } else {
+                    session.copy(frontRawPath = rawDest.absolutePath, frontProcessedPath = dest.absolutePath, frontQuad = current.quad, frontFilter = current.filter)
+                }
+                repository.clearDraft()
+                _pendingEdit.value = null
+                setBusy(false)
+                _route.value = if (_idCardSession.value.frontProcessedPath != null && _idCardSession.value.backProcessedPath != null) {
+                    ScreenRoute.IdCardPreview
+                } else ScreenRoute.IdCardSetup
+                return@launch
+            }
+
+            val savedDocId = repository.saveNewOrUpdatedPage(
+                documentId = current.documentId,
+                existingPageId = current.existingPageId,
+                rawSourcePath = current.rawImagePath,
+                processedSourcePath = finalFile.absolutePath,
+                quad = current.quad,
+                filter = current.filter,
+                clarity = current.clarity,
+                brightness = current.brightness,
+                contrast = current.contrast,
+                sharpness = current.sharpness,
+                rotationDegrees = current.rotationDegrees,
+                sideLabel = current.sideLabel,
+                docType = current.docType,
+                isSensitive = current.isSensitive
+            )
+            _pendingEdit.value = null
+            setBusy(false)
+            openDocument(savedDocId)
+            maybeAutoBackupSingleDoc(savedDocId)
+        }
+    }
+
+    fun saveIdCardDocument(customTitle: String? = null) {
+        val session = _idCardSession.value
+        val front = session.frontProcessedPath ?: return
+        val back = session.backProcessedPath
+        viewModelScope.launch {
+            setBusy(true, "Building ID card layout...")
+            val title = customTitle?.trim()?.ifEmpty { null } ?: session.cardType.label
+            val docId = if (session.layout == IdCardLayout.SEPARATE_PAGES || back == null) {
+                val list = mutableListOf(File(front) to "FRONT")
+                if (back != null) list.add(File(back) to "BACK")
+                repository.createDocumentFromImages(
+                    title = title,
+                    imageFiles = list,
+                    docType = DocType.ID_CARD,
+                    isSensitive = true,
+                    filter = session.frontFilter
+                )
+            } else {
+                val sheetFile = repository.newStagingPreviewFile()
+                val ok = DocumentProcessor.composeIdCardSheet(
+                    frontPath = front,
+                    backPath = back,
+                    layout = session.layout,
+                    marginPx = session.marginDp * 2,
+                    outputFile = sheetFile
+                )
+                if (!ok) {
+                    setBusy(false)
+                    _events.tryEmit(UiEvent.ShowMessage("Could not build ID card sheet"))
+                    return@launch
+                }
+                repository.createDocumentFromImages(
+                    title = title,
+                    imageFiles = listOf(sheetFile to "FRONT"),
+                    docType = DocType.ID_CARD,
+                    isSensitive = true,
+                    filter = session.frontFilter
+                ).also { runCatching { sheetFile.delete() } }
+            }
+            setBusy(false)
+            _idCardSession.value = IdCardSession()
+            openDocument(docId)
+            _events.tryEmit(UiEvent.ShowMessage("ID card saved locally (excluded from auto cloud backup)"))
+        }
+    }
+
+    fun editExistingPage(page: ScanPage) {
+        viewModelScope.launch {
+            setBusy(true, "Opening page...")
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(page.rawImagePath, maxDimension = 1800) }
+            setBusy(false)
+            if (bmp == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Original photo missing on device"))
+                return@launch
+            }
+            val w = bmp.width; val h = bmp.height; bmp.recycle()
+            _pendingEdit.value = PendingPageEdit(
+                documentId = page.documentId,
+                existingPageId = page.id,
+                rawImagePath = page.rawImagePath,
+                imageWidth = w,
+                imageHeight = h,
+                quad = page.quad,
+                filter = page.filter,
+                clarity = page.clarity,
+                brightness = page.brightness,
+                contrast = page.contrast,
+                sharpness = page.sharpness,
+                rotationDegrees = page.rotationDegrees,
+                sideLabel = page.sideLabel
+            )
+            _route.value = ScreenRoute.Crop
+        }
+    }
+
+    // --- Document & Page Management with Undo/Redo ---
+    private fun pushUndoSnapshot(doc: ScanDocument) {
+        undoStack.addLast(DocumentUndoSnapshot(doc.id, doc.title, doc.pages.sortedBy { it.orderIndex }.map { it.id }))
+        if (undoStack.size > 20) undoStack.removeFirst()
+        redoStack.clear()
+        _canUndo.value = undoStack.isNotEmpty()
+        _canRedo.value = false
+    }
+
+    fun undoDocumentChange() {
+        val snap = undoStack.removeLastOrNull() ?: return
+        viewModelScope.launch {
+            val current = repository.getDocument(snap.documentId)
+            if (current != null) {
+                redoStack.addLast(DocumentUndoSnapshot(current.id, current.title, current.pages.sortedBy { it.orderIndex }.map { it.id }))
+            }
+            repository.renameDocument(snap.documentId, snap.title)
+            val validIds = current?.pages?.map { it.id }?.toSet() ?: emptySet()
+            val ordered = snap.orderedPageIds.filter { it in validIds }
+            if (ordered.isNotEmpty()) repository.reorderPages(snap.documentId, ordered)
+            _canUndo.value = undoStack.isNotEmpty()
+            _canRedo.value = redoStack.isNotEmpty()
+            _events.tryEmit(UiEvent.ShowMessage("Undid last change"))
+        }
+    }
+
+    fun redoDocumentChange() {
+        val snap = redoStack.removeLastOrNull() ?: return
+        viewModelScope.launch {
+            val current = repository.getDocument(snap.documentId)
+            if (current != null) {
+                undoStack.addLast(DocumentUndoSnapshot(current.id, current.title, current.pages.sortedBy { it.orderIndex }.map { it.id }))
+            }
+            repository.renameDocument(snap.documentId, snap.title)
+            val validIds = current?.pages?.map { it.id }?.toSet() ?: emptySet()
+            val ordered = snap.orderedPageIds.filter { it in validIds }
+            if (ordered.isNotEmpty()) repository.reorderPages(snap.documentId, ordered)
+            _canUndo.value = undoStack.isNotEmpty()
+            _canRedo.value = redoStack.isNotEmpty()
+            _events.tryEmit(UiEvent.ShowMessage("Redid change"))
+        }
+    }
+
+    fun renameDocument(documentId: Long, newTitle: String) {
+        viewModelScope.launch {
+            repository.getDocument(documentId)?.let { pushUndoSnapshot(it) }
+            repository.renameDocument(documentId, newTitle)
+        }
+    }
+
+    fun toggleFavorite(doc: ScanDocument) {
+        viewModelScope.launch {
+            repository.setDocumentFavorite(doc.id, !doc.isFavorite)
+        }
+    }
+
+    fun duplicateDocument(doc: ScanDocument) {
+        viewModelScope.launch {
+            setBusy(true, "Duplicating...")
+            val newId = repository.duplicateDocument(doc)
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Created copy of ${doc.title}"))
+            if (_route.value is ScreenRoute.Document) openDocument(newId)
+        }
+    }
+
+    fun duplicatePage(page: ScanPage) {
+        viewModelScope.launch {
+            repository.duplicatePage(page)
+            _events.tryEmit(UiEvent.ShowMessage("Page duplicated"))
+        }
+    }
+
+    fun quickRotatePage(page: ScanPage, deltaDegrees: Int = 90) {
+        viewModelScope.launch {
+            setBusy(true, "Rotating page...")
+            val out = repository.newStagingPreviewFile()
+            val ok = DocumentProcessor.rotateSavedImage(page.processedImagePath, deltaDegrees, out)
+            if (ok) {
+                repository.updatePageImageOnly(page, out.absolutePath, page.filter, page.clarity, page.rotationDegrees + deltaDegrees)
+            }
+            setBusy(false)
+        }
+    }
+
+    fun movePage(documentId: Long, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(documentId) ?: return@launch
+            val pages = doc.pages.sortedBy { it.orderIndex }.toMutableList()
+            if (fromIndex !in pages.indices || toIndex !in pages.indices || fromIndex == toIndex) return@launch
+            pushUndoSnapshot(doc)
+            val moved = pages.removeAt(fromIndex)
+            pages.add(toIndex, moved)
+            repository.reorderPages(documentId, pages.map { it.id })
+        }
+    }
+
+    fun deletePage(page: ScanPage) {
+        viewModelScope.launch {
+            repository.deletePage(page)
+            val updated = repository.getDocument(page.documentId)
+            if (updated == null) {
+                goBackFromSubScreen()
+            }
+            _events.tryEmit(UiEvent.ShowMessage("Page removed"))
+        }
+    }
+
+    fun deleteDocument(documentId: Long) {
+        viewModelScope.launch {
+            repository.deleteDocument(documentId)
+            if (_route.value is ScreenRoute.Document) goBackFromSubScreen()
+            _events.tryEmit(UiEvent.ShowMessage("Document deleted"))
+        }
+    }
+
+    // --- Folders ---
+    fun createFolder(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.createFolder(name)
+            _events.tryEmit(UiEvent.ShowMessage("Folder created"))
+        }
+    }
+
+    fun renameFolder(folderId: Long, name: String) {
+        viewModelScope.launch { repository.renameFolder(folderId, name) }
+    }
+
+    fun deleteFolder(folderId: Long) {
+        viewModelScope.launch {
+            repository.deleteFolder(folderId)
+            if (_selectedFolderId.value == folderId) _selectedFolderId.value = null
+            _events.tryEmit(UiEvent.ShowMessage("Folder removed"))
+        }
+    }
+
+    fun moveDocumentToFolder(documentId: Long, folderId: Long?) {
+        viewModelScope.launch {
+            repository.moveDocumentToFolder(documentId, folderId)
+            _events.tryEmit(UiEvent.ShowMessage(if (folderId == null) "Moved out of folder" else "Moved to folder"))
+        }
+    }
+
+    // --- Export (PDF / JPG / PNG / ZIP) ---
+    fun openExportSheet(documentId: Long) {
+        val doc = allDocuments.value.firstOrNull { it.id == documentId } ?: return
+        _pendingExportOptions.value = _pendingExportOptions.value.copy(
+            fileName = sanitizeFileStem(doc.title),
+            password = ""
+        )
+        _showExportSheetForDocId.value = documentId
+    }
+
+    fun dismissExportSheet() {
+        _showExportSheetForDocId.value = null
+    }
+
+    fun updateExportOptions(options: ExportOptions) {
+        _pendingExportOptions.value = options
+    }
+
+    fun requestSaveExportToDevice(docId: Long, options: ExportOptions) {
+        _pendingExportOptions.value = options
+        val ext = options.format.extension
+        val name = "${sanitizeFileStem(options.fileName)}.$ext"
+        _showExportSheetForDocId.value = null
+        _events.tryEmit(UiEvent.RequestSaveFile(name, options.format.mimeType, docId))
+    }
+
+    fun writeExportToUri(docId: Long, targetUri: Uri) {
+        val options = _pendingExportOptions.value
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            setBusy(true, "Exporting ${options.format.label}...")
+            val ok = PdfExporter.exportToUri(getApplication(), doc.pages, targetUri, options)
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage(if (ok) "Saved ${options.format.label} successfully" else "Export failed"))
+        }
+    }
+
+    fun shareExport(docId: Long, options: ExportOptions) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            _showExportSheetForDocId.value = null
+            setBusy(true, "Preparing ${options.format.label}...")
+            val fileName = "${sanitizeFileStem(options.fileName)}.${options.format.extension}"
+            val outFile = repository.newExportFile(fileName)
+            val saved = PdfExporter.exportToFile(doc.pages, outFile, options)
+            setBusy(false)
+            if (saved != null) {
+                _events.tryEmit(UiEvent.ShareFile(saved, options.format.mimeType, doc.title))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not prepare export"))
+            }
+        }
+    }
+
+    // --- OCR Text Recognition (Offline ML Kit) ---
+    fun runOcrOnDocument(docId: Long, openResultCard: Boolean = false) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            _ocrRunning.value = true
+            setBusy(true, "Recognizing text offline...")
+            val perPage = mutableMapOf<Long, String>()
+            val combined = StringBuilder()
+            for (page in doc.pages.sortedBy { it.orderIndex }) {
+                val res = OcrEngine.recognizeTextFromFile(page.processedImagePath)
+                val text = res.getOrDefault("")
+                perPage[page.id] = text
+                if (text.isNotBlank()) {
+                    if (combined.isNotEmpty()) combined.append("\n\n--- Page ${page.orderIndex + 1} ---\n")
+                    combined.append(text)
+                }
+            }
+            repository.saveOcrResults(docId, perPage)
+            _ocrRunning.value = false
+            setBusy(false)
+            val finalText = combined.toString().ifBlank { "No readable text detected on these pages." }
+            if (openResultCard) {
+                _toolsResult.value = ToolsResult("OCR Result — ${doc.title}", finalText)
+            }
+            _events.tryEmit(UiEvent.ShowMessage("Text recognition complete"))
+        }
+    }
+
+    fun copyTextToClipboard(text: String, label: String = "Docify OCR") {
+        val cb = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText(label, text))
+        _events.tryEmit(UiEvent.ShowMessage("Copied text to clipboard"))
+    }
+
+    fun clearToolsResult() { _toolsResult.value = null }
+
+    // --- PDF & Document Tools ---
+    fun mergeDocuments(docIds: List<Long>, newTitle: String) {
+        if (docIds.size < 2) {
+            _events.tryEmit(UiEvent.ShowMessage("Select at least 2 documents to merge"))
+            return
+        }
+        viewModelScope.launch {
+            setBusy(true, "Merging ${docIds.size} documents...")
+            val images = mutableListOf<Pair<File, String>>()
+            docIds.forEach { id ->
+                repository.getDocument(id)?.pages?.sortedBy { it.orderIndex }?.forEach { p ->
+                    val f = File(p.processedImagePath)
+                    if (f.exists()) images.add(f to p.sideLabel)
+                }
+            }
+            if (images.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("No pages available to merge"))
+                return@launch
+            }
+            val newDocId = repository.createDocumentFromImages(
+                title = newTitle.ifBlank { "Merged PDF" },
+                imageFiles = images,
+                docType = DocType.DOCUMENT,
+                filter = ScanFilter.ORIGINAL
+            )
+            setBusy(false)
+            openDocument(newDocId)
+            _events.tryEmit(UiEvent.ShowMessage("Merged into ${images.size} pages"))
+        }
+    }
+
+    fun splitDocument(docId: Long, splitAfterPage: Int) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val pages = doc.pages.sortedBy { it.orderIndex }
+            if (splitAfterPage !in 1 until pages.size) {
+                _events.tryEmit(UiEvent.ShowMessage("Choose a split page between 1 and ${pages.size - 1}"))
+                return@launch
+            }
+            setBusy(true, "Splitting document...")
+            val part1 = pages.subList(0, splitAfterPage).map { File(it.processedImagePath) to it.sideLabel }
+            val part2 = pages.subList(splitAfterPage, pages.size).map { File(it.processedImagePath) to it.sideLabel }
+            repository.createDocumentFromImages("${doc.title} (Part 1)", part1, doc.docType, doc.isSensitive)
+            repository.createDocumentFromImages("${doc.title} (Part 2)", part2, doc.docType, doc.isSensitive)
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Split into two new documents in Library"))
+        }
+    }
+
+    fun extractPages(docId: Long, pageNumbers1Based: List<Int>, newTitle: String) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val sorted = doc.pages.sortedBy { it.orderIndex }
+            val selected = pageNumbers1Based.distinct().sorted().mapNotNull { num -> sorted.getOrNull(num - 1) }
+            if (selected.isEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("No valid page numbers selected"))
+                return@launch
+            }
+            setBusy(true, "Extracting ${selected.size} page(s)...")
+            val id = repository.createDocumentFromImages(
+                title = newTitle.ifBlank { "${doc.title} (Extract)" },
+                imageFiles = selected.map { File(it.processedImagePath) to it.sideLabel },
+                docType = doc.docType,
+                isSensitive = doc.isSensitive
+            )
+            setBusy(false)
+            openDocument(id)
+        }
+    }
+
+    fun compressAndSharePdf(docId: Long, quality: Int) {
+        val doc = allDocuments.value.firstOrNull { it.id == docId } ?: return
+        val opts = ExportOptions(
+            format = ExportFormat.PDF,
+            resolution = if (quality <= 55) com.example.model.ExportResolution.STANDARD else com.example.model.ExportResolution.HIGH,
+            quality = quality,
+            fileName = "${sanitizeFileStem(doc.title)}_compressed"
+        )
+        shareExport(docId, opts)
+    }
+
+    fun exportPasswordPdf(docId: Long, password: String) {
+        val doc = allDocuments.value.firstOrNull { it.id == docId } ?: return
+        if (password.isBlank()) {
+            _events.tryEmit(UiEvent.ShowMessage("Enter a password first"))
+            return
+        }
+        val opts = ExportOptions(
+            format = ExportFormat.PDF,
+            fileName = "${sanitizeFileStem(doc.title)}_protected",
+            password = password
+        )
+        shareExport(docId, opts)
+    }
+
+    fun exportPdfPagesToImagesZip(docId: Long) {
+        val doc = allDocuments.value.firstOrNull { it.id == docId } ?: return
+        shareExport(docId, ExportOptions(format = ExportFormat.ZIP, fileName = "${sanitizeFileStem(doc.title)}_pages"))
+    }
+
+    // --- Cloud Backup (Optional Google Sign-In + Firestore) ---
+    fun refreshCloudBackupInfo() {
+        viewModelScope.launch {
+            _isCloudLoading.value = true
+            val listRes = cloudRepo.listCloudDocuments()
+            listRes.onSuccess { _cloudDocuments.value = it }
+            cloudRepo.fetchBackupStats()?.let {
+                _backupStats.value = it
+                prefs.setLastBackupAt(it.lastBackupAtMillis)
+            }
+            _isCloudLoading.value = false
+        }
+    }
+
+    fun backupSelectedDocuments(docIds: Set<Long>) {
+        if (AuthManager.state.value.user == null) {
+            _events.tryEmit(UiEvent.ShowMessage("Sign in with Google to use cloud backup"))
+            return
+        }
+        val targets = allDocuments.value.filter { it.id in docIds }
+        if (targets.isEmpty()) {
+            _events.tryEmit(UiEvent.ShowMessage("Select at least one document to back up"))
+            return
+        }
+        viewModelScope.launch {
+            val res = cloudRepo.backupDocuments(
+                documents = targets,
+                folders = folders.value,
+                localRepo = repository,
+                autoBackupEnabled = prefs.settings.value.autoBackupEnabled,
+                onProgress = { _backupProgress.value = it }
+            )
+            res.onSuccess { stats ->
+                _backupStats.value = stats
+                prefs.setLastBackupAt(stats.lastBackupAtMillis)
+                refreshCloudBackupInfo()
+                _events.tryEmit(UiEvent.ShowMessage("Backup finished (${stats.totalDocuments} in cloud)"))
+            }.onFailure { err ->
+                _events.tryEmit(UiEvent.ShowMessage("Backup failed: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun retryFailedBackups() {
+        val failed = _backupProgress.value.failedTitles.toSet()
+        val ids = allDocuments.value.filter { it.title in failed }.map { it.id }.toSet()
+        if (ids.isNotEmpty()) backupSelectedDocuments(ids)
+    }
+
+    private fun maybeAutoBackupSingleDoc(docId: Long) {
+        val s = prefs.settings.value
+        if (!s.autoBackupEnabled || !s.backupConsentGiven || AuthManager.state.value.user == null) return
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            // Never auto-backup sensitive ID cards
+            if (doc.isSensitive || doc.docType == DocType.ID_CARD) return@launch
+            cloudRepo.backupDocuments(listOf(doc), folders.value, repository, true) { _backupProgress.value = it }
+                .onSuccess {
+                    _backupStats.value = it
+                    prefs.setLastBackupAt(it.lastBackupAtMillis)
+                }
+        }
+    }
+
+    fun restoreCloudDocuments(cloudDocIds: List<String>) {
+        if (cloudDocIds.isEmpty()) return
+        viewModelScope.launch {
+            cloudRepo.restoreDocuments(
+                cloudDocIds = cloudDocIds,
+                localRepo = repository,
+                existingLocalFolders = folders.value,
+                onProgress = { _backupProgress.value = it }
+            ).onSuccess { count ->
+                _events.tryEmit(UiEvent.ShowMessage("Restored $count document(s) to Library"))
+            }.onFailure { err ->
+                _events.tryEmit(UiEvent.ShowMessage("Restore failed: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun clearAllCloudBackups() {
+        viewModelScope.launch {
+            _isCloudLoading.value = true
+            cloudRepo.deleteAllCloudBackups(repository).onSuccess {
+                _cloudDocuments.value = emptyList()
+                _backupStats.value = BackupSummaryStats()
+                prefs.setLastBackupAt(null)
+                _events.tryEmit(UiEvent.ShowMessage("Cloud backups cleared"))
+            }.onFailure { err ->
+                _events.tryEmit(UiEvent.ShowMessage("Could not clear cloud backup: ${err.localizedMessage}"))
+            }
+            _isCloudLoading.value = false
+        }
+    }
+
+    fun signOutCloud(context: Context) {
+        viewModelScope.launch {
+            AuthManager.signOut(context)
+            _cloudDocuments.value = emptyList()
+            _backupProgress.value = BackupProgress()
+            _events.tryEmit(UiEvent.ShowMessage("Signed out — local scans stay on this device"))
+        }
+    }
+
+    fun clearAllLocalData() {
+        viewModelScope.launch {
+            setBusy(true, "Clearing local scans...")
+            repository.clearAllLocalData()
+            undoStack.clear()
+            redoStack.clear()
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("All local documents cleared"))
+        }
+    }
+
+    private fun setBusy(busy: Boolean, label: String = "") {
+        _isProcessing.value = busy
+        _processingLabel.value = label
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+    }.getOrNull()
+}

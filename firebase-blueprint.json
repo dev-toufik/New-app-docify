@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "BackupFolder": {
+      "title": "BackupFolder",
+      "description": "A user-created folder metadata record synced to cloud backup.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "localId": { "type": "integer", "description": "Local Room folder ID." },
+        "name": { "type": "string", "description": "Display folder name (1-80 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "localId", "name", "createdAt", "updatedAt"]
+    },
+    "BackupDocument": {
+      "title": "BackupDocument",
+      "description": "Metadata and searchable OCR text for a user-backed-up document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Document title (1-120 chars)." },
+        "folderName": { "type": "string", "description": "Optional folder display name." },
+        "docType": { "type": "string", "enum": ["DOCUMENT", "ID_CARD", "BOOK", "PDF_IMPORT"], "description": "Type of scanned document." },
+        "favorite": { "type": "boolean", "description": "Whether document is starred as favorite." },
+        "sensitive": { "type": "boolean", "description": "Whether document is a sensitive ID scan." },
+        "pageCount": { "type": "integer", "description": "Number of pages backed up." },
+        "byteSize": { "type": "integer", "description": "Approximate total bytes." },
+        "contentHash": { "type": "string", "description": "SHA-256 hash to prevent duplicate uploads." },
+        "ocrText": { "type": "string", "description": "Combined OCR text for search." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "title", "docType", "favorite", "sensitive", "pageCount", "byteSize", "contentHash", "createdAt", "updatedAt"]
+    },
+    "BackupPage": {
+      "title": "BackupPage",
+      "description": "An individual compressed scanned page stored under a backed-up document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderIndex": { "type": "integer", "description": "Zero-based page index." },
+        "filterName": { "type": "string", "description": "Filter enum name." },
+        "rotationDegrees": { "type": "integer", "description": "Page rotation in degrees." },
+        "sideLabel": { "type": "string", "description": "FRONT, BACK, or NONE." },
+        "imageBase64": { "type": "string", "description": "Compressed JPEG bytes encoded as base64 (<= 680000 chars)." },
+        "ocrText": { "type": "string", "description": "Recognized OCR text for this page." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "orderIndex", "filterName", "rotationDegrees", "sideLabel", "imageBase64", "createdAt", "updatedAt"]
+    },
+    "BackupSettings": {
+      "title": "BackupSettings",
+      "description": "User cloud backup preferences and status summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "autoBackupEnabled": { "type": "boolean", "description": "Whether non-sensitive docs auto-backup." },
+        "totalDocuments": { "type": "integer", "description": "Backed up document count." },
+        "totalBytes": { "type": "integer", "description": "Approximate cloud storage bytes." },
+        "lastBackupAt": { "type": "string", "format": "date-time", "description": "Last completed backup timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "autoBackupEnabled", "totalDocuments", "totalBytes", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/BackupFolder" },
+      "description": "Per-user backed-up folders."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/BackupDocument" },
+      "description": "Per-user backed-up document metadata."
+    },
+    "/users/{userId}/documents/{docId}/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/BackupPage" },
+      "description": "Per-user backed-up page payloads."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BackupSettings" },
+      "description": "Per-user cloud backup settings document."
+    }
+  }
+}
