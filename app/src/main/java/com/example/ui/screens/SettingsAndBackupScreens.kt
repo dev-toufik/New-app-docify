@@ -75,7 +75,6 @@ import com.example.model.ScanFilter
 import com.example.model.ThemePreference
 import com.example.model.formatByteSize
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.TrustTeal
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Storage
@@ -144,7 +143,7 @@ fun SettingsScreen(
                         Icon(
                             imageVector = if (currentUser != null) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
                             contentDescription = null,
-                            tint = if (currentUser != null) TrustTeal else MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -250,11 +249,11 @@ fun SettingsScreen(
                     }
                     HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = TrustTeal, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Text(
                             "No ads · No mandatory login · ID cards stay local",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TrustTeal
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -643,7 +642,7 @@ fun CloudBackupScreen(
                                 Text(
                                     "${doc.pageCount}p · ${if (doc.isSensitive) "Sensitive ID (opt-in)" else if (doc.isBackedUp) "Backed up" else "Local only"}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (doc.isSensitive) TrustTeal else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (doc.isSensitive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

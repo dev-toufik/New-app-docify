@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import com.example.model.CropQuad
 import com.example.model.IdCardLayout
 import com.example.model.ImageAdjustments
@@ -58,22 +59,22 @@ object DocumentProcessor {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
-        } ?: return@withContext null
+        val decoded = decodeUriWithOomRetry(context, uri, bounds.outWidth, bounds.outHeight, maxDimension)
+            ?: return@withContext null
 
-        val oriented = applyExifOrientation(decoded, orientation)
+        val oriented = try {
+            applyExifOrientation(decoded, orientation)
+        } catch (oom: OutOfMemoryError) {
+            Log.e("DocifyImaging", "OOM rotating imported image", oom)
+            decoded
+        }
         val finalBitmap = scaleDownIfNeeded(oriented, maxDimension)
         saveJpeg(finalBitmap, destFile, quality = 92)
         val dims = finalBitmap.width to finalBitmap.height
         if (finalBitmap !== decoded && finalBitmap !== oriented) finalBitmap.recycle()
         if (oriented !== decoded) oriented.recycle()
         decoded.recycle()
-        dims
+        if (!destFile.exists() || destFile.length() == 0L) null else dims
     }
 
     suspend fun normalizeCapturedFile(
@@ -92,15 +93,15 @@ object DocumentProcessor {
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-        val decoded = BitmapFactory.decodeFile(
-            file.absolutePath,
-            BitmapFactory.Options().apply {
-                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-        ) ?: return@withContext null
+        val decoded = decodeBitmap(file.absolutePath, maxDimension = maxDimension)
+            ?: return@withContext null
 
-        val oriented = applyExifOrientation(decoded, orientation)
+        val oriented = try {
+            applyExifOrientation(decoded, orientation)
+        } catch (oom: OutOfMemoryError) {
+            Log.e("DocifyImaging", "OOM rotating captured image", oom)
+            decoded
+        }
         val finalBitmap = scaleDownIfNeeded(oriented, maxDimension)
         if (orientation != ExifInterface.ORIENTATION_NORMAL || finalBitmap !== decoded) {
             saveJpeg(finalBitmap, file, quality = 92)
@@ -109,18 +110,54 @@ object DocumentProcessor {
         if (finalBitmap !== decoded && finalBitmap !== oriented) finalBitmap.recycle()
         if (oriented !== decoded) oriented.recycle()
         decoded.recycle()
-        dims
+        if (!file.exists() || file.length() == 0L) null else dims
     }
 
     fun decodeBitmap(path: String, maxDimension: Int = 1800): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+        var sample = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        repeat(3) { attempt ->
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                return BitmapFactory.decodeFile(path, opts)
+            } catch (oom: OutOfMemoryError) {
+                Log.e("DocifyImaging", "OOM decoding $path at sample=$sample (attempt $attempt)", oom)
+                sample *= 2
+                System.gc()
+            }
         }
-        return BitmapFactory.decodeFile(path, opts)
+        return null
+    }
+
+    private fun decodeUriWithOomRetry(
+        context: Context,
+        uri: Uri,
+        srcW: Int,
+        srcH: Int,
+        maxDimension: Int
+    ): Bitmap? {
+        var sample = computeInSampleSize(srcW, srcH, maxDimension)
+        repeat(3) { attempt ->
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                return context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                }
+            } catch (oom: OutOfMemoryError) {
+                Log.e("DocifyImaging", "OOM decoding URI $uri at sample=$sample (attempt $attempt)", oom)
+                sample *= 2
+                System.gc()
+            }
+        }
+        return null
     }
 
     suspend fun processPage(
@@ -163,7 +200,10 @@ object DocumentProcessor {
 
             saveJpeg(adjusted, outputFile, quality = 90)
             adjusted.recycle()
-            true
+            outputFile.exists() && outputFile.length() > 0L
+        } catch (t: Throwable) {
+            Log.e("DocifyImaging", "processPage failed for $rawImagePath", t)
+            false
         } finally {
             source.recycle()
         }
@@ -289,7 +329,10 @@ object DocumentProcessor {
 
             saveJpeg(sheet, outputFile, quality = 92)
             sheet.recycle()
-            true
+            outputFile.exists() && outputFile.length() > 0L
+        } catch (t: Throwable) {
+            Log.e("DocifyImaging", "composeIdCardSheet failed", t)
+            false
         } finally {
             front.recycle()
             back?.recycle()
@@ -341,11 +384,17 @@ object DocumentProcessor {
         outputFile: File
     ): Boolean = withContext(Dispatchers.Default) {
         val bmp = decodeBitmap(inputPath, maxDimension = 1800) ?: return@withContext false
-        val rotated = rotateBitmap(bmp, degrees)
-        saveJpeg(rotated, outputFile, quality = 92)
-        if (rotated !== bmp) rotated.recycle()
-        bmp.recycle()
-        true
+        try {
+            val rotated = rotateBitmap(bmp, degrees)
+            saveJpeg(rotated, outputFile, quality = 92)
+            if (rotated !== bmp) rotated.recycle()
+            outputFile.exists() && outputFile.length() > 0L
+        } catch (t: Throwable) {
+            Log.e("DocifyImaging", "rotateSavedImage failed for $inputPath", t)
+            false
+        } finally {
+            bmp.recycle()
+        }
     }
 
     fun warpPerspective(src: Bitmap, quad: CropQuad, maxDimension: Int = 1750): Bitmap {
@@ -970,17 +1019,35 @@ object DocumentProcessor {
         else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
 
     fun saveJpeg(bitmap: Bitmap, destFile: File, quality: Int) {
-        destFile.parentFile?.mkdirs()
-        FileOutputStream(destFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(25, 100), it) }
+        runCatching {
+            destFile.parentFile?.mkdirs()
+            FileOutputStream(destFile).use {
+                val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(25, 100), it)
+                it.flush()
+                if (!ok) Log.e("DocifyImaging", "JPEG compress returned false for ${destFile.name}")
+            }
+        }.onFailure { Log.e("DocifyImaging", "Failed writing JPEG ${destFile.name}", it) }
     }
 
     fun savePng(bitmap: Bitmap, destFile: File) {
-        destFile.parentFile?.mkdirs()
-        FileOutputStream(destFile).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        runCatching {
+            destFile.parentFile?.mkdirs()
+            FileOutputStream(destFile).use {
+                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                it.flush()
+                if (!ok) Log.e("DocifyImaging", "PNG compress returned false for ${destFile.name}")
+            }
+        }.onFailure { Log.e("DocifyImaging", "Failed writing PNG ${destFile.name}", it) }
     }
 
     fun saveWebp(bitmap: Bitmap, destFile: File, quality: Int) {
-        destFile.parentFile?.mkdirs()
-        FileOutputStream(destFile).use { bitmap.compress(webpFormat(), quality.coerceIn(25, 100), it) }
+        runCatching {
+            destFile.parentFile?.mkdirs()
+            FileOutputStream(destFile).use {
+                val ok = bitmap.compress(webpFormat(), quality.coerceIn(25, 100), it)
+                it.flush()
+                if (!ok) Log.e("DocifyImaging", "WEBP compress returned false for ${destFile.name}")
+            }
+        }.onFailure { Log.e("DocifyImaging", "Failed writing WEBP ${destFile.name}", it) }
     }
 }

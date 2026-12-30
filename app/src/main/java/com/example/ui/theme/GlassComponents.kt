@@ -95,16 +95,28 @@ fun GlassButton(
     val secondary = MaterialTheme.colorScheme.secondary
     val shape = RoundedCornerShape(16.dp)
 
-    val bgBrush = when (style) {
-        GlassButtonStyle.PRIMARY -> Brush.linearGradient(
-            listOf(Color(0xFF14B8A6).copy(alpha = if (enabled) 1f else 0.45f), primary.copy(alpha = if (enabled) 1f else 0.45f), secondary.copy(alpha = if (enabled) 1f else 0.45f))
-        )
-        GlassButtonStyle.SECONDARY -> Brush.verticalGradient(
-            listOf(glass.strongTop.copy(alpha = if (enabled) 0.96f else 0.5f), glass.strongBottom.copy(alpha = if (enabled) 0.9f else 0.45f))
-        )
-        GlassButtonStyle.DESTRUCTIVE -> Brush.linearGradient(
-            listOf(MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 0.95f else 0.45f), Color(0xFFB91C1C).copy(alpha = if (enabled) 0.95f else 0.45f))
-        )
+    val bgBrush = remember(style, enabled, glass) {
+        when (style) {
+            GlassButtonStyle.PRIMARY -> Brush.linearGradient(
+                listOf(
+                    BrandButtonStart.copy(alpha = if (enabled) 1f else 0.45f),
+                    BrandButtonMid.copy(alpha = if (enabled) 1f else 0.45f),
+                    BrandButtonEnd.copy(alpha = if (enabled) 1f else 0.45f)
+                )
+            )
+            GlassButtonStyle.SECONDARY -> Brush.verticalGradient(
+                listOf(
+                    glass.strongTop.copy(alpha = if (enabled) 0.96f else 0.5f),
+                    glass.strongBottom.copy(alpha = if (enabled) 0.9f else 0.45f)
+                )
+            )
+            GlassButtonStyle.DESTRUCTIVE -> Brush.linearGradient(
+                listOf(
+                    DangerCrimson.copy(alpha = if (enabled) 0.96f else 0.45f),
+                    DestructiveButtonEnd.copy(alpha = if (enabled) 0.96f else 0.45f)
+                )
+            )
+        }
     }
     val rimColor = when (style) {
         GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.White.copy(alpha = 0.42f)
@@ -452,40 +464,22 @@ fun AnimatedScanButton(
     modifier: Modifier = Modifier,
     badge: @Composable (BoxScope.() -> Unit)? = null
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
     val interactionSource = remember { MutableInteractionSource() }
-
-    val pulse = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "scan_cta_pulse")
-        val p by transition.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 1.04f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "scan_halo_scale"
-        )
-        p
-    } else 1f
-
     val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .glassPressScale(interactionSource, 0.97f)
             .shadow(
-                elevation = 16.dp,
+                elevation = 10.dp,
                 shape = shape,
-                ambientColor = primary.copy(alpha = 0.42f),
-                spotColor = primary.copy(alpha = 0.42f)
+                ambientColor = BrandButtonMid.copy(alpha = 0.4f),
+                spotColor = BrandButtonMid.copy(alpha = 0.4f)
             )
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF0F766E), primary, secondary)
+                    listOf(BrandButtonStart, BrandButtonMid, BrandButtonEnd)
                 ),
                 shape
             )
@@ -502,12 +496,8 @@ fun AnimatedScanButton(
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .graphicsLayer {
-                            scaleX = pulse
-                            scaleY = pulse
-                        }
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = 0.14f))
                 )
                 Box(
                     modifier = Modifier

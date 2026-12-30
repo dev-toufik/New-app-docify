@@ -82,9 +82,11 @@ import com.example.R
 import com.example.model.DraftState
 import com.example.model.ScanDocument
 import com.example.model.formatByteSize
+import com.example.ui.theme.BrandButtonEnd
+import com.example.ui.theme.BrandButtonMid
+import com.example.ui.theme.BrandButtonStart
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.LocalLiquidGlass
-import com.example.ui.theme.TrustTeal
 import com.example.ui.theme.glassPressScale
 import com.example.ui.theme.liquidGlass
 import java.io.File
@@ -181,7 +183,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = if (isSignedIn) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
                             contentDescription = if (isSignedIn) "Cloud backup active" else "Local storage only",
-                            tint = if (isSignedIn) TrustTeal else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -686,7 +688,7 @@ private fun ClassicToolIcon(
                 )
                 .clip(CircleShape)
                 .background(
-                    if (highlighted) Brush.linearGradient(listOf(Color(0xFF14B8A6), primary, secondary))
+                    if (highlighted) Brush.linearGradient(listOf(BrandButtonStart, BrandButtonMid, BrandButtonEnd))
                     else Brush.verticalGradient(
                         listOf(
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.72f else 0.92f),
@@ -883,7 +885,7 @@ fun DocumentListRow(
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = "Sensitive document",
-                            tint = TrustTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
                         )
                     }

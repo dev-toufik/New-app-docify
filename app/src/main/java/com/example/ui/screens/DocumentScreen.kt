@@ -86,7 +86,6 @@ import com.example.model.ScanDocument
 import com.example.model.ScanPage
 import com.example.model.formatByteSize
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.TrustTeal
 import com.example.ui.theme.liquidGlass
 import java.io.File
 
@@ -295,7 +294,7 @@ fun DocumentScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = TrustTeal, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Text("Sensitive ID document — excluded from automatic cloud backup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                     }

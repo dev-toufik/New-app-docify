@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -133,132 +134,102 @@ val LightLiquidGlass = LiquidGlassPalette(
 
 val DarkLiquidGlass = LiquidGlassPalette(
     isDark = true,
-    fillTop = Color(0xA61A2B28),
-    fillBottom = Color(0x850F1A18),
-    strongTop = Color(0xD11E322F),
-    strongBottom = Color(0xB5101D1B),
-    rimHighlight = Color(0x4DFFFFFF),
-    rimShadow = Color(0x284FD1C5),
+    fillTop = Color(0xC7182825),
+    fillBottom = Color(0xB3101C1A),
+    strongTop = Color(0xE81C2E2B),
+    strongBottom = Color(0xD9111E1C),
+    rimHighlight = Color(0x47FFFFFF),
+    rimShadow = Color(0x2E4FD1C5),
     shadowTint = Color(0x66000000),
-    specularArc = Color(0x33FFFFFF),
-    lensTop = Color(0x524FD1C5),
-    lensBottom = Color(0x2E0F9D7A),
-    lensBorder = Color(0x47FFFFFF),
-    backdropBase = Color(0xFF080F0E),
-    orbPrimary = Color(0x380D9488),   // Deep luminous teal aurora
-    orbSecondary = Color(0x2E059669), // Rich emerald depth
-    orbTertiary = Color(0x2606B6D4)   // Subtle cool cyan glow
+    specularArc = Color(0x2EFFFFFF),
+    lensTop = Color(0x5C4FD1C5),
+    lensBottom = Color(0x360F9D7A),
+    lensBorder = Color(0x52FFFFFF),
+    backdropBase = Color(0xFF0A1110),
+    orbPrimary = Color(0x300D9488),   // Deep luminous teal aurora
+    orbSecondary = Color(0x26059669), // Rich emerald depth
+    orbTertiary = Color(0x2006B6D4)   // Subtle cool cyan glow
 )
 
 val LocalLiquidGlass = staticCompositionLocalOf { LightLiquidGlass }
 
 /**
- * Ambient atmospheric Liquid Glass backdrop with slow breathing emerald/teal aurora orbs.
- * Renders cleanly at 60fps on mid-range Android devices without expensive real-time blur shaders.
+ * Ambient atmospheric Liquid Glass backdrop using cached radial gradients.
+ * Zero continuous per-frame redraws for silky 60/120fps scrolling on all Android devices.
  */
 @Composable
 fun LiquidGlassBackdrop(
     modifier: Modifier = Modifier,
-    animate: Boolean = true,
+    animate: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val glass = LocalLiquidGlass.current
-    val reducedMotion = rememberReducedMotion()
-    val shouldAnimate = animate && !reducedMotion
-
-    val phase = if (shouldAnimate) {
-        val transition = rememberInfiniteTransition(label = "liquid_aurora")
-        val t by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "aurora_phase"
-        )
-        t
-    } else 0.7f
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(glass.backdropBase)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            val orb1Center = Offset(
-                x = w * (0.18f + 0.08f * sin(phase)),
-                y = h * (0.11f + 0.04f * cos(phase * 0.8f))
-            )
-            val orb2Center = Offset(
-                x = w * (0.86f + 0.07f * cos(phase * 0.9f)),
-                y = h * (0.28f + 0.06f * sin(phase * 1.1f))
-            )
-            val orb3Center = Offset(
-                x = w * (0.35f + 0.1f * sin(phase * 0.7f + 1.2f)),
-                y = h * (0.82f + 0.05f * cos(phase))
-            )
-
-            drawCircle(
-                brush = Brush.radialGradient(
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val orb1Center = Offset(w * 0.16f, h * 0.10f)
+                val orb2Center = Offset(w * 0.88f, h * 0.26f)
+                val orb3Center = Offset(w * 0.34f, h * 0.84f)
+                val b1 = Brush.radialGradient(
                     colors = listOf(glass.orbPrimary, Color.Transparent),
                     center = orb1Center,
                     radius = w * 0.85f
-                ),
-                radius = w * 0.85f,
-                center = orb1Center
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
+                )
+                val b2 = Brush.radialGradient(
                     colors = listOf(glass.orbSecondary, Color.Transparent),
                     center = orb2Center,
                     radius = w * 0.78f
-                ),
-                radius = w * 0.78f,
-                center = orb2Center
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
+                )
+                val b3 = Brush.radialGradient(
                     colors = listOf(glass.orbTertiary, Color.Transparent),
                     center = orb3Center,
-                    radius = w * 0.9f
-                ),
-                radius = w * 0.9f,
-                center = orb3Center
-            )
-        }
+                    radius = w * 0.88f
+                )
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = w * 0.85f, center = orb1Center)
+                    drawCircle(brush = b2, radius = w * 0.78f, center = orb2Center)
+                    drawCircle(brush = b3, radius = w * 0.88f, center = orb3Center)
+                }
+            }
+    ) {
         content()
     }
 }
 
 /**
- * Optical Liquid Glass surface modifier with translucent vertical fill,
- * diagonal specular hairline rim, and subtle tinted elevation shadow.
+ * Optical Liquid Glass surface modifier with memoized translucent vertical fill,
+ * diagonal specular hairline rim, and lightweight tinted elevation shadow.
  */
 @Composable
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(20.dp),
     strong: Boolean = false,
-    elevation: Dp = 6.dp
+    elevation: Dp = 4.dp
 ): Modifier {
     val glass = LocalLiquidGlass.current
-    val fillBrush = Brush.verticalGradient(
-        colors = if (strong) listOf(glass.strongTop, glass.strongBottom)
-        else listOf(glass.fillTop, glass.fillBottom)
-    )
-    val rimBrush = Brush.linearGradient(
-        colors = listOf(
-            glass.rimHighlight,
-            glass.rimHighlight.copy(alpha = if (glass.isDark) 0.14f else 0.45f),
-            glass.rimShadow
+    val fillBrush = remember(glass, strong) {
+        Brush.verticalGradient(
+            colors = if (strong) listOf(glass.strongTop, glass.strongBottom)
+            else listOf(glass.fillTop, glass.fillBottom)
         )
-    )
+    }
+    val rimBrush = remember(glass) {
+        Brush.linearGradient(
+            colors = listOf(
+                glass.rimHighlight,
+                glass.rimHighlight.copy(alpha = if (glass.isDark) 0.14f else 0.45f),
+                glass.rimShadow
+            )
+        )
+    }
     return this
         .shadow(
-            elevation = elevation,
+            elevation = elevation.coerceAtMost(8.dp),
             shape = shape,
             clip = false,
             ambientColor = glass.shadowTint,
@@ -498,25 +469,25 @@ fun LiquidGlassFab(
             .size(62.dp)
             .glassPressScale(interactionSource, pressedScale = 0.91f)
             .shadow(
-                elevation = 14.dp,
+                elevation = 10.dp,
                 shape = CircleShape,
-                ambientColor = primary.copy(alpha = 0.5f),
-                spotColor = primary.copy(alpha = 0.5f)
+                ambientColor = BrandButtonMid.copy(alpha = 0.45f),
+                spotColor = BrandButtonMid.copy(alpha = 0.45f)
             )
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF14B8A6),
-                        primary,
-                        secondary
+                        BrandButtonStart,
+                        BrandButtonMid,
+                        BrandButtonEnd
                     )
                 )
             )
             .border(
                 width = 1.25.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.12f))
+                    listOf(Color.White.copy(alpha = 0.68f), Color.White.copy(alpha = 0.14f))
                 ),
                 shape = CircleShape
             )

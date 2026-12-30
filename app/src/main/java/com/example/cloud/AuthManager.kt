@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -72,6 +73,7 @@ object AuthManager {
     )
 
     val state: StateFlow<AuthState> = _state.asStateFlow()
+    private val signInInFlight = AtomicBoolean(false)
 
     fun refreshUser() {
         _state.value = _state.value.copy(
@@ -199,9 +201,16 @@ object AuthManager {
                 )
             )
 
+        if (!signInInFlight.compareAndSet(false, true)) {
+            return Result.failure(
+                IllegalStateException("Google Sign-In is already in progress")
+            )
+        }
+
         val clientId = getGoogleClientId(context)
 
         if (clientId.isNullOrBlank()) {
+            signInInFlight.set(false)
             val message =
                 "Google Sign-In configuration missing in google-services.json"
 
@@ -336,6 +345,8 @@ object AuthManager {
             )
 
             Result.failure(e)
+        } finally {
+            signInInFlight.set(false)
         }
     }
 

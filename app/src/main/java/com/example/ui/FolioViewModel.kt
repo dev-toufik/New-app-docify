@@ -413,6 +413,69 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         _route.value = ScreenRoute.IdCardPreview
     }
 
+    fun editIdCardSide(isBack: Boolean) {
+        val session = _idCardSession.value
+        val rawPath = if (isBack) session.backRawPath ?: session.backProcessedPath else session.frontRawPath ?: session.frontProcessedPath
+        if (rawPath == null || !File(rawPath).exists()) {
+            _events.tryEmit(UiEvent.ShowMessage("Capture the ${if (isBack) "back" else "front"} side first"))
+            return
+        }
+        val usingProcessedFallback = if (isBack) session.backRawPath == null else session.frontRawPath == null
+        viewModelScope.launch {
+            setBusy(true, "Opening ${if (isBack) "back" else "front"} side...")
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(rawPath, maxDimension = 1800) }
+            setBusy(false)
+            if (bmp == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Could not open ${if (isBack) "back" else "front"} side image"))
+                return@launch
+            }
+            val w = bmp.width
+            val h = bmp.height
+            bmp.recycle()
+            _idCardSession.value = session.copy(capturingBack = isBack)
+            _pendingEdit.value = PendingPageEdit(
+                documentId = null,
+                existingPageId = null,
+                rawImagePath = rawPath,
+                imageWidth = w,
+                imageHeight = h,
+                quad = if (isBack) session.backQuad else session.frontQuad,
+                filter = if (isBack) session.backFilter else session.frontFilter,
+                rotationDegrees = if (usingProcessedFallback) 0 else if (isBack) session.backRotation else session.frontRotation,
+                sideLabel = if (isBack) "BACK" else "FRONT",
+                docType = DocType.ID_CARD,
+                isSensitive = true
+            )
+            _route.value = ScreenRoute.Crop
+        }
+    }
+
+    fun rotateIdCardSide(isBack: Boolean, deltaDegrees: Int = 90) {
+        val session = _idCardSession.value
+        val currentProcessed = (if (isBack) session.backProcessedPath else session.frontProcessedPath) ?: return
+        viewModelScope.launch {
+            setBusy(true, "Rotating ${if (isBack) "back" else "front"} side...")
+            val sideTag = if (isBack) "BACK" else "FRONT"
+            val rotatedFile = File(repository.stagingDir, "id_${sideTag}_rot_${System.currentTimeMillis()}.jpg")
+            val ok = DocumentProcessor.rotateSavedImage(currentProcessed, deltaDegrees, rotatedFile)
+            setBusy(false)
+            if (!ok) {
+                runCatching { rotatedFile.delete() }
+                _events.tryEmit(UiEvent.ShowMessage("Could not rotate ${sideTag.lowercase()} side"))
+                return@launch
+            }
+            val newRot = (((if (isBack) session.backRotation else session.frontRotation) + deltaDegrees) % 360 + 360) % 360
+            _idCardSession.value = if (isBack) {
+                session.copy(backProcessedPath = rotatedFile.absolutePath, backRotation = newRot)
+            } else {
+                session.copy(frontProcessedPath = rotatedFile.absolutePath, frontRotation = newRot)
+            }
+            if (currentProcessed != rotatedFile.absolutePath && currentProcessed.startsWith(repository.stagingDir.absolutePath)) {
+                runCatching { File(currentProcessed).delete() }
+            }
+        }
+    }
+
     fun requestGalleryImport(targetDocumentId: Long? = null) {
         _activeScanMode.value = ScanMode.DOCUMENT
         _pendingEdit.value = null
@@ -912,29 +975,49 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            // Route ID Card side back into the guided ID Card workflow
+            // Route ID Card side back into the guided ID Card workflow (never overwrite the opposite side)
             if (current.docType == DocType.ID_CARD && current.existingPageId == null && current.documentId == null) {
+                val isBack = current.sideLabel == "BACK"
+                val sideKey = if (isBack) "BACK" else "FRONT"
                 val stamp = System.currentTimeMillis()
-                val dest = File(repository.stagingDir, "id_${current.sideLabel}_$stamp.jpg")
+                val dest = File(repository.stagingDir, "id_${sideKey}_$stamp.jpg")
                 finalFile.copyTo(dest, overwrite = true)
-                val rawDest = File(repository.stagingDir, "id_raw_${current.sideLabel}_$stamp.jpg")
+                val rawDest = File(repository.stagingDir, "id_raw_${sideKey}_$stamp.jpg")
                 File(current.rawImagePath).copyTo(rawDest, overwrite = true)
                 runCatching { finalFile.delete() }
                 if (current.rawImagePath.startsWith(repository.stagingDir.absolutePath) && current.rawImagePath != rawDest.absolutePath) {
                     runCatching { File(current.rawImagePath).delete() }
                 }
                 val session = _idCardSession.value
-                _idCardSession.value = if (current.sideLabel == "BACK" || session.capturingBack) {
-                    session.copy(backRawPath = rawDest.absolutePath, backProcessedPath = dest.absolutePath, backQuad = current.quad, backFilter = current.filter)
+                val normalizedRot = ((current.rotationDegrees % 360) + 360) % 360
+                val updatedSession = if (isBack) {
+                    session.copy(
+                        backRawPath = rawDest.absolutePath,
+                        backProcessedPath = dest.absolutePath,
+                        backQuad = current.quad,
+                        backFilter = current.filter,
+                        backRotation = normalizedRot,
+                        capturingBack = false
+                    )
                 } else {
-                    session.copy(frontRawPath = rawDest.absolutePath, frontProcessedPath = dest.absolutePath, frontQuad = current.quad, frontFilter = current.filter)
+                    session.copy(
+                        frontRawPath = rawDest.absolutePath,
+                        frontProcessedPath = dest.absolutePath,
+                        frontQuad = current.quad,
+                        frontFilter = current.filter,
+                        frontRotation = normalizedRot,
+                        capturingBack = false
+                    )
                 }
+                _idCardSession.value = updatedSession
                 repository.clearDraft()
                 _pendingEdit.value = null
                 setBusy(false)
-                _route.value = if (_idCardSession.value.frontProcessedPath != null && _idCardSession.value.backProcessedPath != null) {
+                _route.value = if (updatedSession.frontProcessedPath != null && updatedSession.backProcessedPath != null) {
                     ScreenRoute.IdCardPreview
-                } else ScreenRoute.IdCardSetup
+                } else {
+                    ScreenRoute.IdCardSetup
+                }
                 return@launch
             }
 
@@ -1017,6 +1100,91 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             if (chosenFormat != ExportFormat.PDF) {
                 val stem = sanitizeFileStem(title)
                 shareExport(docId, ExportOptions(format = chosenFormat, fileName = stem))
+            }
+        }
+    }
+
+    fun saveIdCardSeparateOriginals(customTitle: String? = null) {
+        val session = _idCardSession.value
+        val frontPath = session.frontProcessedPath ?: return
+        val backPath = session.backProcessedPath
+        val chosenFmt = if (session.exportFormat == ExportFormat.PNG) ExportFormat.PNG else ExportFormat.JPG
+        viewModelScope.launch {
+            setBusy(true, "Saving separate ID card images...")
+            val ctx = getApplication<Application>()
+            val title = customTitle?.trim()?.ifEmpty { null } ?: session.cardType.label
+            val stem = sanitizeFileStem(title)
+            val stamp = System.currentTimeMillis() % 100000L
+            val ext = if (chosenFmt == ExportFormat.PNG) "png" else "jpg"
+            val mime = if (chosenFmt == ExportFormat.PNG) "image/png" else "image/jpeg"
+
+            val savedNames = mutableListOf<String>()
+            val sides = buildList {
+                add("front" to frontPath)
+                if (backPath != null && File(backPath).exists()) add("back" to backPath)
+            }
+            withContext(Dispatchers.IO) {
+                for ((label, srcPath) in sides) {
+                    val fileName = "${stem}_${label}_${stamp}.$ext"
+                    val bmp = DocumentProcessor.decodeBitmap(srcPath, maxDimension = 2000) ?: continue
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            val values = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                                put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
+                                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Docify")
+                                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                            }
+                            val resolver = ctx.contentResolver
+                            val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            if (uri != null) {
+                                resolver.openOutputStream(uri)?.use { out ->
+                                    val format = if (chosenFmt == ExportFormat.PNG) android.graphics.Bitmap.CompressFormat.PNG
+                                    else android.graphics.Bitmap.CompressFormat.JPEG
+                                    bmp.compress(format, if (chosenFmt == ExportFormat.PNG) 100 else 95, out)
+                                    out.flush()
+                                }
+                                values.clear()
+                                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                                resolver.update(uri, values, null, null)
+                                savedNames.add(fileName)
+                            }
+                        } else {
+                            val dest = File(repository.exportsDir, fileName)
+                            if (chosenFmt == ExportFormat.PNG) DocumentProcessor.savePng(bmp, dest)
+                            else DocumentProcessor.saveJpeg(bmp, dest, quality = 95)
+                            if (dest.exists() && dest.length() > 0L) savedNames.add(dest.name)
+                        }
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+
+            // Also persist the 2-page ID card document in Docify library (private, on-device only)
+            val pairs = mutableListOf(Triple(File(session.frontRawPath ?: frontPath), File(frontPath), "FRONT"))
+            if (backPath != null && File(backPath).exists()) {
+                pairs.add(Triple(File(session.backRawPath ?: backPath), File(backPath), "BACK"))
+            }
+            val docId = repository.createDocumentFromPagePairs(
+                title = title,
+                pages = pairs,
+                docType = DocType.ID_CARD,
+                isSensitive = true,
+                filter = session.frontFilter
+            )
+            setBusy(false)
+            _idCardSession.value = IdCardSession()
+            openDocument(docId)
+            val locationHint = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                "Pictures/Docify"
+            } else {
+                "Docify exports"
+            }
+            if (savedNames.isNotEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("Saved ${savedNames.size} separate image(s) to $locationHint"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Saved locally, could not export to gallery"))
             }
         }
     }

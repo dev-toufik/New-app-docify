@@ -34,22 +34,28 @@ val DangerCrimson = Color(0xFFC82829)
 val DangerCrimsonSoft = Color(0xFFFDECEC)
 val OnDangerCrimsonSoft = Color(0xFF7F1D1D)
 
-// Refined Dark Slate-Teal Palette
-val CanvasDark = Color(0xFF0B1211)
+// Refined Dark Slate-Teal Palette (WCAG AA+ contrast on dark glass surfaces)
+val CanvasDark = Color(0xFF0A1110)
 val SurfaceDark = Color(0xFF131D1B)
 val SurfaceVariantDark = Color(0xFF1B2826)
-val SurfaceHighDark = Color(0xFF233330)
-val InkDark = Color(0xFFECF3F2)
-val SlateDark = Color(0xFF8FA5A1)
-val BorderDark = Color(0xFF243432)
+val SurfaceHighDark = Color(0xFF243532)
+val InkDark = Color(0xFFF2F7F6)
+val SlateDark = Color(0xFFA8BFBB)
+val BorderDark = Color(0xFF283B38)
 
 val DocifyTealLight = Color(0xFF4FD1C5)
-val TealContainerDark = Color(0xFF103835)
-val OnTealContainerDark = Color(0xFFC9F2EE)
+val TealContainerDark = Color(0xFF103A36)
+val OnTealContainerDark = Color(0xFFD2F5F1)
 
 val AccentEmeraldLight = Color(0xFF5EEAD4)
-val EmeraldContainerDark = Color(0xFF12362E)
-val OnEmeraldContainerDark = Color(0xFFC6F5E8)
+val EmeraldContainerDark = Color(0xFF12382F)
+val OnEmeraldContainerDark = Color(0xFFCFF7EA)
+
+// High-contrast button gradient stops (safe with white text in BOTH Light & Dark Mode)
+val BrandButtonStart = Color(0xFF0F9B8E)
+val BrandButtonMid = Color(0xFF0D7C72)
+val BrandButtonEnd = Color(0xFF0A6159)
+val DestructiveButtonEnd = Color(0xFF991B1B)
 
 // Camera & Crop Studio Backdrop
 val StudioVoid = Color(0xFF090E0E)

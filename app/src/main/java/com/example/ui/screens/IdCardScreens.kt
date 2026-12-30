@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,22 +24,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,27 +62,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.model.ExportFormat
 import com.example.model.IdCardLayout
 import com.example.model.IdCardSession
 import com.example.model.IdCardType
+import com.example.ui.theme.GlassButton
+import com.example.ui.theme.GlassButtonStyle
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.TrustTeal
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IdCardSetupScreen(
     session: IdCardSession,
     onSelectCardType: (IdCardType) -> Unit,
     onCaptureFront: () -> Unit,
     onCaptureBack: () -> Unit,
+    onCropFront: () -> Unit = {},
+    onCropBack: () -> Unit = {},
+    onRotateFront: () -> Unit = {},
+    onRotateBack: () -> Unit = {},
     onPreviewCombined: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
+    val hasFront = session.frontProcessedPath != null && File(session.frontProcessedPath).exists()
+    val hasBack = session.backProcessedPath != null && File(session.backProcessedPath).exists()
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -90,7 +109,7 @@ fun IdCardSetupScreen(
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -98,18 +117,22 @@ fun IdCardSetupScreen(
             item {
                 GlassCard(
                     shape = RoundedCornerShape(18.dp),
-                    elevation = 5.dp,
+                    elevation = 4.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.48f))
                             .padding(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.Security, contentDescription = null, tint = TrustTeal)
+                        Icon(
+                            Icons.Outlined.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Text(
                             text = "ID cards stay on-device only and are excluded from automatic cloud backup for your privacy.",
                             style = MaterialTheme.typography.bodySmall,
@@ -122,8 +145,12 @@ fun IdCardSetupScreen(
             // Document Type Picker
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. Select Document Type", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    androidx.compose.foundation.layout.FlowRow(
+                    Text(
+                        "1. Select Document Type",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -139,35 +166,195 @@ fun IdCardSetupScreen(
                 }
             }
 
-            // Front & Back capture slots
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("2. Capture Front & Back Sides", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    IdSideSlotCard(
-                        title = "Front Side",
-                        imagePath = session.frontProcessedPath,
-                        onCapture = onCaptureFront,
-                        testTag = "capture_id_front_button"
-                    )
-                    IdSideSlotCard(
-                        title = "Back Side",
-                        subtitle = "Optional for single-sided cards",
-                        imagePath = session.backProcessedPath,
-                        onCapture = onCaptureBack,
-                        testTag = "capture_id_back_button"
-                    )
+            // Guided Front -> Back flow
+            if (hasFront && !hasBack) {
+                // Immediately show a large crisp Front Side preview + prominent "Capture Back Side" CTA
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = "Front captured",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Front Side Captured",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        CapturedIdSideCard(
+                            label = "FRONT SIDE",
+                            imagePath = session.frontProcessedPath,
+                            onRetake = onCaptureFront,
+                            onCrop = onCropFront,
+                            onRotate = onRotateFront,
+                            testTagPrefix = "id_front"
+                        )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        GlassButton(
+                            text = "Capture Back Side",
+                            icon = Icons.Outlined.CameraAlt,
+                            style = GlassButtonStyle.PRIMARY,
+                            onClick = onCaptureBack,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("capture_id_back_button")
+                        )
+
+                        OutlinedButton(
+                            onClick = onPreviewCombined,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("id_continue_front_only")
+                        ) {
+                            Text("Continue (Front Side Only)", fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "2. Capture Front & Back Sides",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (hasFront) {
+                            CapturedIdSideCard(
+                                label = "FRONT SIDE",
+                                imagePath = session.frontProcessedPath,
+                                onRetake = onCaptureFront,
+                                onCrop = onCropFront,
+                                onRotate = onRotateFront,
+                                testTagPrefix = "id_front"
+                            )
+                        } else {
+                            IdSideSlotCard(
+                                title = "Front Side",
+                                subtitle = "Align all 4 corners clearly in frame",
+                                imagePath = null,
+                                onCapture = onCaptureFront,
+                                testTag = "capture_id_front_button"
+                            )
+                        }
+
+                        if (hasBack) {
+                            CapturedIdSideCard(
+                                label = "BACK SIDE",
+                                imagePath = session.backProcessedPath,
+                                onRetake = onCaptureBack,
+                                onCrop = onCropBack,
+                                onRotate = onRotateBack,
+                                testTagPrefix = "id_back"
+                            )
+                        } else {
+                            IdSideSlotCard(
+                                title = "Back Side",
+                                subtitle = "Optional for single-sided cards",
+                                imagePath = null,
+                                onCapture = onCaptureBack,
+                                testTag = "capture_id_back_button"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (!hasFront) {
+                        GlassButton(
+                            text = "Capture Front Side",
+                            icon = Icons.Outlined.CameraAlt,
+                            style = GlassButtonStyle.PRIMARY,
+                            onClick = onCaptureFront,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("id_primary_capture_front")
+                        )
+                    } else {
+                        GlassButton(
+                            text = "Preview & Choose Export Layout",
+                            icon = Icons.Outlined.PictureAsPdf,
+                            style = GlassButtonStyle.PRIMARY,
+                            onClick = onPreviewCombined,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("id_preview_continue")
+                        )
+                    }
                 }
             }
+        }
+    }
+}
 
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onPreviewCombined,
-                    enabled = session.frontProcessedPath != null,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("id_preview_continue")
+@Composable
+private fun CapturedIdSideCard(
+    label: String,
+    imagePath: String?,
+    onRetake: () -> Unit,
+    onCrop: () -> Unit,
+    onRotate: () -> Unit,
+    testTagPrefix: String
+) {
+    GlassCard(
+        shape = RoundedCornerShape(20.dp),
+        strong = true,
+        elevation = 6.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            IdPreviewThumb(
+                path = imagePath,
+                label = label,
+                showBorder = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRetake,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${testTagPrefix}_retake")
                 ) {
-                    Text("3. Preview & Choose Layout", fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Retake", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = onCrop,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${testTagPrefix}_crop")
+                ) {
+                    Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Crop", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = onRotate,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${testTagPrefix}_rotate")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Rotate", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -186,7 +373,7 @@ private fun IdSideSlotCard(
         onClick = onCapture,
         shape = RoundedCornerShape(20.dp),
         strong = imagePath != null,
-        elevation = 6.dp,
+        elevation = 5.dp,
         modifier = Modifier.fillMaxWidth().testTag(testTag)
     ) {
         Row(
@@ -210,14 +397,26 @@ private fun IdSideSlotCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(Icons.Outlined.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        Icons.Outlined.Badge,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     if (imagePath != null) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = "Captured", tint = TrustTeal, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Outlined.CheckCircle,
+                            contentDescription = "Captured",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
                 Text(
@@ -226,12 +425,16 @@ private fun IdSideSlotCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(Icons.Outlined.CameraAlt, contentDescription = "Capture", tint = MaterialTheme.colorScheme.primary)
+            Icon(
+                Icons.Outlined.CameraAlt,
+                contentDescription = "Capture",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IdCardPreviewScreen(
     session: IdCardSession,
@@ -240,25 +443,30 @@ fun IdCardPreviewScreen(
     onSpacingChange: (Int) -> Unit = {},
     onScaleChange: (Float) -> Unit = {},
     onBorderToggle: (Boolean) -> Unit = {},
-    onExportFormatChange: (com.example.model.ExportFormat) -> Unit = {},
+    onExportFormatChange: (ExportFormat) -> Unit = {},
+    onRetakeFront: () -> Unit = {},
+    onRetakeBack: () -> Unit = {},
+    onCropFront: () -> Unit = {},
+    onCropBack: () -> Unit = {},
+    onRotateFront: () -> Unit = {},
+    onRotateBack: () -> Unit = {},
     onSave: (String) -> Unit,
+    onSaveSeparately: (String) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
     var title by remember(session.cardType) { mutableStateOf(session.cardType.label) }
-    val exportChoices = listOf(
-        com.example.model.ExportFormat.PDF,
-        com.example.model.ExportFormat.JPG,
-        com.example.model.ExportFormat.PNG
-    )
+    val hasBack = session.backProcessedPath != null && File(session.backProcessedPath).exists()
+    val exportChoices = listOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.PNG)
+    val separateExt = if (session.exportFormat == ExportFormat.PNG) "PNG" else "JPG"
 
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
             CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
-                title = { Text("ID Card Layout", fontWeight = FontWeight.SemiBold) },
+                title = { Text("ID Card Preview & Export", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("id_preview_back")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -273,7 +481,7 @@ fun IdCardPreviewScreen(
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Live Visual Layout Mockup on White Paper
+            // Live Combined Preview on White Paper
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -281,9 +489,9 @@ fun IdCardPreviewScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(10.dp, RoundedCornerShape(20.dp))
+                        .shadow(8.dp, RoundedCornerShape(20.dp))
                 ) {
-                    val isSideBySide = session.layout == IdCardLayout.HORIZONTAL && session.backProcessedPath != null
+                    val isSideBySide = session.layout == IdCardLayout.HORIZONTAL && hasBack
                     val padDp = (session.marginDp / 2).coerceIn(8, 32).dp
                     val gapDp = (session.spacingDp / 2).coerceIn(4, 28).dp
                     if (isSideBySide) {
@@ -300,11 +508,57 @@ fun IdCardPreviewScreen(
                             verticalArrangement = Arrangement.spacedBy(gapDp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            IdPreviewThumb(session.frontProcessedPath, "FRONT", session.showBorder, Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f)))
-                            if (session.backProcessedPath != null) {
-                                IdPreviewThumb(session.backProcessedPath, "BACK", session.showBorder, Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f)))
+                            IdPreviewThumb(
+                                session.frontProcessedPath,
+                                "FRONT",
+                                session.showBorder,
+                                Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f))
+                            )
+                            if (hasBack) {
+                                IdPreviewThumb(
+                                    session.backProcessedPath,
+                                    "BACK",
+                                    session.showBorder,
+                                    Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f))
+                                )
                             }
                         }
+                    }
+                }
+            }
+
+            // Independent Side Actions (Front & Back never overwrite each other)
+            item {
+                GlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Adjust Individual Sides",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        SideActionBar(
+                            sideName = "Front",
+                            captured = session.frontProcessedPath != null,
+                            onRetake = onRetakeFront,
+                            onCrop = onCropFront,
+                            onRotate = onRotateFront,
+                            testTagPrefix = "preview_front"
+                        )
+                        SideActionBar(
+                            sideName = "Back",
+                            captured = hasBack,
+                            onRetake = onRetakeBack,
+                            onCrop = onCropBack,
+                            onRotate = onRotateBack,
+                            testTagPrefix = "preview_back"
+                        )
                     }
                 }
             }
@@ -322,28 +576,40 @@ fun IdCardPreviewScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Page Layout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Page Layout",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     IdCardLayout.entries.forEach { layout ->
+                        val selected = session.layout == layout
                         Surface(
                             onClick = { onSelectLayout(layout) },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (session.layout == layout) MaterialTheme.colorScheme.primaryContainer
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else 1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RadioButton(selected = session.layout == layout, onClick = { onSelectLayout(layout) })
+                                RadioButton(selected = selected, onClick = { onSelectLayout(layout) })
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Column {
-                                    Text(layout.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        layout.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
                                     Text(
                                         layout.description,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -356,37 +622,53 @@ fun IdCardPreviewScreen(
                 item {
                     GlassCard(
                         shape = RoundedCornerShape(20.dp),
-                        elevation = 6.dp,
+                        elevation = 5.dp,
                         modifier = Modifier.fillMaxWidth().animateContentSize()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Spacing & Appearance", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Spacing & Appearance",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Margins", style = MaterialTheme.typography.bodySmall)
-                                Text("${session.marginDp} dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "${session.marginDp} dp",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            androidx.compose.material3.Slider(
+                            Slider(
                                 value = session.marginDp.toFloat(),
                                 valueRange = 8f..72f,
                                 onValueChange = { onMarginChange(it.toInt()) }
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Card Spacing", style = MaterialTheme.typography.bodySmall)
-                                Text("${session.spacingDp} dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "${session.spacingDp} dp",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            androidx.compose.material3.Slider(
+                            Slider(
                                 value = session.spacingDp.toFloat(),
                                 valueRange = 4f..64f,
                                 onValueChange = { onSpacingChange(it.toInt()) }
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Card Scale", style = MaterialTheme.typography.bodySmall)
-                                Text("${(session.cardScale * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "${(session.cardScale * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            androidx.compose.material3.Slider(
+                            Slider(
                                 value = session.cardScale,
                                 valueRange = 0.65f..1.0f,
                                 onValueChange = onScaleChange
@@ -397,7 +679,7 @@ fun IdCardPreviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Show card border", style = MaterialTheme.typography.bodyMedium)
-                                androidx.compose.material3.Switch(
+                                Switch(
                                     checked = session.showBorder,
                                     onCheckedChange = onBorderToggle
                                 )
@@ -409,8 +691,12 @@ fun IdCardPreviewScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Save & Export Format", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Save & Export Format",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         exportChoices.forEach { fmt ->
                             FilterChip(
                                 selected = session.exportFormat == fmt,
@@ -423,16 +709,90 @@ fun IdCardPreviewScreen(
             }
 
             item {
-                Button(
-                    onClick = { onSave(title) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_id_card_button")
-                ) {
-                    Text(
-                        text = if (session.exportFormat == com.example.model.ExportFormat.PDF) "Save ID Card (PDF)"
-                        else "Save & Share (${session.exportFormat.name})",
-                        fontWeight = FontWeight.SemiBold
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = if (session.exportFormat == ExportFormat.PDF) "Confirm & Save ID Card (PDF)"
+                        else "Save & Share Combined (${session.exportFormat.name})",
+                        icon = Icons.Outlined.PictureAsPdf,
+                        style = GlassButtonStyle.PRIMARY,
+                        onClick = { onSave(title) },
+                        modifier = Modifier.fillMaxWidth().testTag("save_id_card_button")
                     )
+
+                    GlassButton(
+                        text = if (hasBack) "Save Both Original Images ($separateExt)"
+                        else "Save Original Image ($separateExt)",
+                        icon = Icons.Outlined.Collections,
+                        style = GlassButtonStyle.SECONDARY,
+                        onClick = { onSaveSeparately(title) },
+                        modifier = Modifier.fillMaxWidth().testTag("save_id_card_separate_button")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideActionBar(
+    sideName: String,
+    captured: Boolean,
+    onRetake: () -> Unit,
+    onCrop: () -> Unit,
+    onRotate: () -> Unit,
+    testTagPrefix: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = sideName,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(52.dp)
+        )
+        if (!captured) {
+            OutlinedButton(
+                onClick = onRetake,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("${testTagPrefix}_capture")
+            ) {
+                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Capture $sideName Side")
+            }
+        } else {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onRetake,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("${testTagPrefix}_retake")
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Retake", maxLines = 1)
+                }
+                TextButton(
+                    onClick = onCrop,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("${testTagPrefix}_crop")
+                ) {
+                    Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Crop", maxLines = 1)
+                }
+                TextButton(
+                    onClick = onRotate,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("${testTagPrefix}_rotate")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Rotate", maxLines = 1)
                 }
             }
         }
@@ -447,7 +807,7 @@ private fun IdPreviewThumb(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = Color(0xFFF1F5F9),
         border = if (showBorder) BorderStroke(1.dp, Color(0xFF94A3B8)) else null,
         modifier = modifier.aspectRatio(1.586f)
@@ -463,10 +823,16 @@ private fun IdPreviewThumb(
             }
             Surface(
                 shape = RoundedCornerShape(6.dp),
-                color = Color.Black.copy(alpha = 0.55f),
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                color = Color.Black.copy(alpha = 0.65f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
             ) {
-                Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                Text(
+                    label,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
             }
         }
     }

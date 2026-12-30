@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,6 +134,22 @@ class MainActivity : FragmentActivity() {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT -> false
                 ThemePreference.DARK -> true
+            }
+
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+                onDispose { }
             }
 
             // Silent Google check if previously authorized (non-blocking)
@@ -644,6 +662,10 @@ private fun DocifyAppRoot(
                         onSelectCardType = viewModel::selectIdCardType,
                         onCaptureFront = { viewModel.captureIdCardSide(isBack = false) },
                         onCaptureBack = { viewModel.captureIdCardSide(isBack = true) },
+                        onCropFront = { viewModel.editIdCardSide(isBack = false) },
+                        onCropBack = { viewModel.editIdCardSide(isBack = true) },
+                        onRotateFront = { viewModel.rotateIdCardSide(isBack = false, deltaDegrees = 90) },
+                        onRotateBack = { viewModel.rotateIdCardSide(isBack = true, deltaDegrees = 90) },
                         onPreviewCombined = viewModel::openIdCardPreview,
                         onBack = viewModel::goBackFromSubScreen
                     )
@@ -656,7 +678,14 @@ private fun DocifyAppRoot(
                         onScaleChange = viewModel::updateIdCardScale,
                         onBorderToggle = viewModel::toggleIdCardBorder,
                         onExportFormatChange = viewModel::updateIdCardExportFormat,
+                        onRetakeFront = { viewModel.captureIdCardSide(isBack = false) },
+                        onRetakeBack = { viewModel.captureIdCardSide(isBack = true) },
+                        onCropFront = { viewModel.editIdCardSide(isBack = false) },
+                        onCropBack = { viewModel.editIdCardSide(isBack = true) },
+                        onRotateFront = { viewModel.rotateIdCardSide(isBack = false, deltaDegrees = 90) },
+                        onRotateBack = { viewModel.rotateIdCardSide(isBack = true, deltaDegrees = 90) },
                         onSave = { title -> viewModel.saveIdCardDocument(title) },
+                        onSaveSeparately = { title -> viewModel.saveIdCardSeparateOriginals(title) },
                         onBack = viewModel::goBackFromSubScreen
                     )
 

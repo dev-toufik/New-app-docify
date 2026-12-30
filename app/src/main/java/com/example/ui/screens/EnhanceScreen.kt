@@ -198,7 +198,7 @@ fun EnhanceScreen(
             if (isProcessing) {
                 StudioGlassPill(shape = RoundedCornerShape(16.dp)) {
                     CircularProgressIndicator(
-                        color = TrustTeal,
+                        color = com.example.ui.theme.ScannerAccentLight,
                         modifier = Modifier.padding(16.dp).size(28.dp),
                         strokeWidth = 3.dp
                     )
