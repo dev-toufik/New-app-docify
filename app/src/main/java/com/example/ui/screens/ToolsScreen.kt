@@ -1,8 +1,9 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,15 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Merge
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -43,6 +47,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +66,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.model.ScanDocument
 import com.example.ui.ToolsResult
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.glassPressScale
 
 private enum class ActiveToolDialog {
     MERGE, SPLIT, COMPRESS, EXTRACT, PDF_TO_IMAGES, RENAME, PROTECT, OCR
@@ -89,13 +98,17 @@ fun ToolsScreen(
     onRename: (Long, String) -> Unit,
     onProtect: (Long, String) -> Unit,
     onRunOcr: (Long) -> Unit,
+    onOpenImageTools: () -> Unit = {},
+    onOpenAudioEditor: () -> Unit = {},
+    onOpenConverter: () -> Unit = {},
+    onOpenCompressor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeDialog by remember { mutableStateOf<ActiveToolDialog?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -107,6 +120,18 @@ fun ToolsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        item {
+            ToolGroupSection(
+                header = "Image, Audio & File Studio",
+                items = listOf(
+                    ToolRowItem("Image Tools", "Resize, crop, filter, convert, compress & collage", Icons.Outlined.Tune, "tool_image_studio", onOpenImageTools),
+                    ToolRowItem("Audio Editor", "Trim, merge, volume, fade & export M4A/AAC/WAV", Icons.Outlined.GraphicEq, "tool_audio_editor", onOpenAudioEditor),
+                    ToolRowItem("File Converter", "Convert images, PDF & audio to real formats", Icons.Outlined.SwapHoriz, "tool_file_converter", onOpenConverter),
+                    ToolRowItem("File Compressor", "Shrink images, PDFs & audio with size readout", Icons.Outlined.Compress, "tool_file_compressor", onOpenCompressor)
+                )
+            )
         }
 
         item {
@@ -206,18 +231,24 @@ private fun ToolGroupSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        val glass = LocalLiquidGlass.current
+        GlassCard(
+            shape = RoundedCornerShape(20.dp),
+            elevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column {
                 items.forEachIndexed { idx, item ->
+                    val interactionSource = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = item.onClick)
+                            .glassPressScale(interactionSource, pressedScale = 0.985f)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                                onClick = item.onClick
+                            )
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag(item.testTag),
                         verticalAlignment = Alignment.CenterVertically,
@@ -225,9 +256,23 @@ private fun ToolGroupSection(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.72f else 0.95f),
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.36f else 0.62f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = 0.8.dp,
+                                    brush = Brush.verticalGradient(
+                                        listOf(glass.rimHighlight, glass.rimShadow.copy(alpha = 0.2f))
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

@@ -7,8 +7,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -80,7 +84,9 @@ import com.example.model.NormPoint
 import com.example.model.PendingPageEdit
 import com.example.ui.theme.ScannerVermilionLight
 import com.example.ui.theme.StudioGlass
+import com.example.ui.theme.StudioGlassPill
 import com.example.ui.theme.StudioVoid
+import com.example.ui.theme.glassPressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
@@ -132,15 +138,17 @@ fun CropScreen(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("crop_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_back),
-                    tint = Color.White
-                )
+            StudioGlassPill(shape = CircleShape, modifier = Modifier.padding(end = 8.dp)) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("crop_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = Color.White
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -418,11 +426,19 @@ fun CropScreen(
             }
         }
 
-        // Bottom tool deck
+        // Bottom frosted glass tool deck
         Surface(
-            color = StudioGlass,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            modifier = Modifier.fillMaxWidth()
+            color = Color.Transparent,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xD9192826), Color(0xEC0E1817))))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -487,11 +503,17 @@ private fun CropToolAction(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .glassPressScale(interactionSource, pressedScale = 0.92f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = Color.White.copy(alpha = 0.2f)),
+                onClick = onClick
+            )
             .padding(horizontal = 18.dp, vertical = 8.dp)
             .testTag(testTag)
     ) {

@@ -14,18 +14,18 @@ private val ColorDangerDark = Color(0xFF4C1414)
 private val OnDangerDark = Color(0xFFFFD6D6)
 
 private val DocifyDarkColorScheme = darkColorScheme(
-    primary = DocifyBlueLight,
-    onPrimary = Color(0xFF0A1224),
-    primaryContainer = BlueContainerDark,
-    onPrimaryContainer = OnBlueContainerDark,
-    secondary = TrustTealLight,
-    onSecondary = Color(0xFF08201E),
-    secondaryContainer = TealContainerDark,
-    onSecondaryContainer = OnTealContainerDark,
-    tertiary = LaserCyanLight,
-    onTertiary = Color(0xFF0A1829),
-    tertiaryContainer = CyanContainerDark,
-    onTertiaryContainer = OnCyanContainerDark,
+    primary = DocifyTealLight,
+    onPrimary = Color(0xFF06211E),
+    primaryContainer = TealContainerDark,
+    onPrimaryContainer = OnTealContainerDark,
+    secondary = AccentEmeraldLight,
+    onSecondary = Color(0xFF05241D),
+    secondaryContainer = EmeraldContainerDark,
+    onSecondaryContainer = OnEmeraldContainerDark,
+    tertiary = AccentEmeraldLight,
+    onTertiary = Color(0xFF06211E),
+    tertiaryContainer = EmeraldContainerDark,
+    onTertiaryContainer = OnEmeraldContainerDark,
     background = CanvasDark,
     onBackground = InkDark,
     surface = SurfaceDark,
@@ -45,22 +45,22 @@ private val DocifyDarkColorScheme = darkColorScheme(
 )
 
 private val DocifyLightColorScheme = lightColorScheme(
-    primary = DocifyBlue,
+    primary = DocifyTeal,
     onPrimary = SurfaceWhite,
-    primaryContainer = DocifyBlueSoft,
-    onPrimaryContainer = OnDocifyBlueSoft,
-    secondary = TrustTeal,
+    primaryContainer = DocifyTealSoft,
+    onPrimaryContainer = OnDocifyTealSoft,
+    secondary = AccentEmerald,
     onSecondary = SurfaceWhite,
-    secondaryContainer = TrustTealSoft,
-    onSecondaryContainer = OnTrustTealSoft,
+    secondaryContainer = AccentEmeraldSoft,
+    onSecondaryContainer = OnAccentEmeraldSoft,
     tertiary = NavyDeep,
     onTertiary = SurfaceWhite,
-    tertiaryContainer = LaserCyanSoft,
-    onTertiaryContainer = OnLaserCyanSoft,
+    tertiaryContainer = TrustTealSoft,
+    onTertiaryContainer = OnTrustTealSoft,
     background = CanvasLight,
-    onBackground = NavyText,
+    onBackground = InkPrimary,
     surface = SurfaceWhite,
-    onSurface = NavyText,
+    onSurface = InkPrimary,
     surfaceVariant = SurfaceMutedLight,
     onSurfaceVariant = SlateSecondary,
     surfaceContainerLowest = SurfaceWhite,
@@ -77,10 +77,10 @@ private val DocifyLightColorScheme = lightColorScheme(
 
 val FolioShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
@@ -89,11 +89,14 @@ fun FolioTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DocifyDarkColorScheme else DocifyLightColorScheme
+    val glassPalette = if (darkTheme) DarkLiquidGlass else LightLiquidGlass
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = FolioTypography,
-        shapes = FolioShapes,
-        content = content
-    )
+    androidx.compose.runtime.CompositionLocalProvider(LocalLiquidGlass provides glassPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = FolioTypography,
+            shapes = FolioShapes,
+            content = content
+        )
+    }
 }

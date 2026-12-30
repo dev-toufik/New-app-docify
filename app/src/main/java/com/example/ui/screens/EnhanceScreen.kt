@@ -3,7 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +25,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Compare
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
@@ -35,6 +40,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -46,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -53,30 +61,47 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.model.ImageAdjustments
 import com.example.model.PendingPageEdit
 import com.example.model.ScanFilter
-import com.example.ui.theme.LaserCyan
-import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.StudioGlass
+import com.example.ui.theme.StudioGlassPill
 import com.example.ui.theme.StudioVoid
+import com.example.ui.theme.TrustTeal
+import com.example.ui.theme.glassPressScale
 import java.io.File
+import java.util.Locale
 
 private enum class AdjustParam(val label: String) {
     CLARITY("Clarity"),
     BRIGHTNESS("Brightness"),
     CONTRAST("Contrast"),
-    SHARPNESS("Sharpness")
+    SATURATION("Saturation"),
+    SHARPNESS("Sharpness"),
+    EXPOSURE("Exposure"),
+    HIGHLIGHTS("Highlights"),
+    SHADOWS("Shadows"),
+    TEMPERATURE("Temp"),
+    TINT("Tint"),
+    WHITE_BALANCE("White Bal"),
+    DETAILS("Details"),
+    NOISE_REDUCTION("Denoise"),
+    BW_THRESHOLD("B&W Cut")
 }
 
 @Composable
 fun EnhanceScreen(
     edit: PendingPageEdit,
     isProcessing: Boolean,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    canApplyToAll: Boolean = false,
     onSelectFilter: (ScanFilter) -> Unit,
     onClarityChange: (Float) -> Unit,
-    onBrightnessChange: (Float) -> Unit,
-    onContrastChange: (Float) -> Unit,
-    onSharpnessChange: (Float) -> Unit,
+    onAdjustmentsChange: (ImageAdjustments, Boolean) -> Unit,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
+    onApplyToAllPages: () -> Unit = {},
     onRotateRight: () -> Unit,
     onResetToOriginal: () -> Unit,
     onSavePage: () -> Unit,
@@ -86,6 +111,14 @@ fun EnhanceScreen(
     BackHandler(onBack = onBack)
     var showingOriginal by remember { mutableStateOf(false) }
     var activeParam by remember { mutableStateOf(AdjustParam.CLARITY) }
+    val adj = edit.adjustments
+    val availableParams = remember(edit.filter) {
+        if (edit.filter == ScanFilter.BLACK_AND_WHITE) AdjustParam.entries
+        else AdjustParam.entries.filter { it != AdjustParam.BW_THRESHOLD }
+    }
+    if (activeParam !in availableParams) {
+        activeParam = AdjustParam.CLARITY
+    }
 
     Column(
         modifier = modifier
@@ -96,7 +129,7 @@ fun EnhanceScreen(
     ) {
         // Top bar
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -104,11 +137,17 @@ fun EnhanceScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("enhance_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
-                Text("Enhance Page", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Enhance", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
             }
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.testTag("enhance_undo_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.35f))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo, modifier = Modifier.testTag("enhance_redo_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo", tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.35f))
+                }
                 IconButton(onClick = onResetToOriginal, modifier = Modifier.testTag("enhance_reset_button")) {
-                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Restore original", tint = Color.White)
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset original", tint = Color.White)
                 }
                 IconButton(onClick = onRotateRight, modifier = Modifier.testTag("enhance_rotate_button")) {
                     Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate right", tint = Color.White)
@@ -139,13 +178,11 @@ fun EnhanceScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = StudioGlass,
+            StudioGlassPill(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -159,9 +196,9 @@ fun EnhanceScreen(
             }
 
             if (isProcessing) {
-                Surface(shape = RoundedCornerShape(14.dp), color = StudioGlass) {
+                StudioGlassPill(shape = RoundedCornerShape(16.dp)) {
                     CircularProgressIndicator(
-                        color = LaserCyan,
+                        color = TrustTeal,
                         modifier = Modifier.padding(16.dp).size(28.dp),
                         strokeWidth = 3.dp
                     )
@@ -169,29 +206,45 @@ fun EnhanceScreen(
             }
         }
 
-        // Controls panel
+        // Frosted glass controls panel
         Surface(
-            color = Color(0xFF141A24),
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            modifier = Modifier.fillMaxWidth()
+            color = Color.Transparent,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xDC182725), Color(0xF00D1615))))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                )
         ) {
             Column(
                 modifier = Modifier.padding(top = 14.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 6 Professional Filters
+                // 9 Professional Scanner Filters
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(ScanFilter.entries) { filter ->
                         val selected = edit.filter == filter
+                        val chipInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { onSelectFilter(filter) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) LaserCyan else Color.White.copy(alpha = 0.08f),
-                            border = if (selected) null else BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("filter_${filter.name.lowercase()}")
+                            interactionSource = chipInteraction,
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) TrustTeal else Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(
+                                if (selected) 1.dp else 0.75.dp,
+                                if (selected) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.16f)
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .glassPressScale(chipInteraction, 0.94f)
+                                .testTag("filter_${filter.name.lowercase()}")
                         ) {
                             Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                                 Text(
@@ -205,20 +258,20 @@ fun EnhanceScreen(
                     }
                 }
 
-                // Adjustment parameter tabs
+                // 12+ Manual Adjustment Parameter Chips
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(AdjustParam.entries) { param ->
+                    items(availableParams) { param ->
                         FilterChip(
                             selected = activeParam == param,
                             onClick = { activeParam = param },
-                            label = { Text(param.label) },
+                            label = { Text(param.label, maxLines = 1) },
                             shape = RoundedCornerShape(8.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 labelColor = Color.White.copy(alpha = 0.8f),
-                                selectedContainerColor = Color.White.copy(alpha = 0.16f),
+                                selectedContainerColor = Color.White.copy(alpha = 0.18f),
                                 selectedLabelColor = Color.White
                             )
                         )
@@ -228,48 +281,89 @@ fun EnhanceScreen(
                 // Active Slider
                 val (value, range, labelText) = when (activeParam) {
                     AdjustParam.CLARITY -> Triple(edit.clarity, 0f..1f, "${(edit.clarity * 100).toInt()}%")
-                    AdjustParam.BRIGHTNESS -> Triple(edit.brightness, -0.6f..0.6f, "${(edit.brightness * 100).toInt()}")
-                    AdjustParam.CONTRAST -> Triple(edit.contrast, 0.6f..1.8f, String.format(java.util.Locale.US, "%.1fx", edit.contrast))
-                    AdjustParam.SHARPNESS -> Triple(edit.sharpness, 0f..1f, "${(edit.sharpness * 100).toInt()}%")
+                    AdjustParam.BRIGHTNESS -> Triple(adj.brightness, -0.6f..0.6f, "${(adj.brightness * 100).toInt()}")
+                    AdjustParam.CONTRAST -> Triple(adj.contrast, 0.55f..1.9f, String.format(Locale.US, "%.2fx", adj.contrast))
+                    AdjustParam.SATURATION -> Triple(adj.saturation, 0f..2f, "${(adj.saturation * 100).toInt()}%")
+                    AdjustParam.SHARPNESS -> Triple(adj.sharpness, 0f..1f, "${(adj.sharpness * 100).toInt()}%")
+                    AdjustParam.EXPOSURE -> Triple(adj.exposure, -0.8f..0.8f, String.format(Locale.US, "%+.2f EV", adj.exposure))
+                    AdjustParam.HIGHLIGHTS -> Triple(adj.highlights, -1f..1f, "${(adj.highlights * 100).toInt()}")
+                    AdjustParam.SHADOWS -> Triple(adj.shadows, -1f..1f, "${(adj.shadows * 100).toInt()}")
+                    AdjustParam.TEMPERATURE -> Triple(adj.temperature, -1f..1f, "${(adj.temperature * 100).toInt()}")
+                    AdjustParam.TINT -> Triple(adj.tint, -1f..1f, "${(adj.tint * 100).toInt()}")
+                    AdjustParam.WHITE_BALANCE -> Triple(adj.whiteBalance, 0f..1f, "${(adj.whiteBalance * 100).toInt()}%")
+                    AdjustParam.DETAILS -> Triple(adj.details, 0f..1f, "${(adj.details * 100).toInt()}%")
+                    AdjustParam.NOISE_REDUCTION -> Triple(adj.noiseReduction, 0f..1f, "${(adj.noiseReduction * 100).toInt()}%")
+                    AdjustParam.BW_THRESHOLD -> Triple(adj.bwThreshold, 0.15f..0.85f, "${(adj.bwThreshold * 100).toInt()}%")
                 }
+
                 Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(activeParam.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-                        Text(labelText, color = Color(0xFF93C5FD), style = MaterialTheme.typography.labelMedium)
+                        Text(labelText, color = Color(0xFF7DE2D1), style = MaterialTheme.typography.labelMedium)
                     }
                     Slider(
-                        value = value,
+                        value = value.coerceIn(range.start, range.endInclusive),
                         valueRange = range,
                         onValueChange = { v ->
                             when (activeParam) {
                                 AdjustParam.CLARITY -> onClarityChange(v)
-                                AdjustParam.BRIGHTNESS -> onBrightnessChange(v)
-                                AdjustParam.CONTRAST -> onContrastChange(v)
-                                AdjustParam.SHARPNESS -> onSharpnessChange(v)
+                                AdjustParam.BRIGHTNESS -> onAdjustmentsChange(adj.copy(brightness = v), false)
+                                AdjustParam.CONTRAST -> onAdjustmentsChange(adj.copy(contrast = v), false)
+                                AdjustParam.SATURATION -> onAdjustmentsChange(adj.copy(saturation = v), false)
+                                AdjustParam.SHARPNESS -> onAdjustmentsChange(adj.copy(sharpness = v), false)
+                                AdjustParam.EXPOSURE -> onAdjustmentsChange(adj.copy(exposure = v), false)
+                                AdjustParam.HIGHLIGHTS -> onAdjustmentsChange(adj.copy(highlights = v), false)
+                                AdjustParam.SHADOWS -> onAdjustmentsChange(adj.copy(shadows = v), false)
+                                AdjustParam.TEMPERATURE -> onAdjustmentsChange(adj.copy(temperature = v), false)
+                                AdjustParam.TINT -> onAdjustmentsChange(adj.copy(tint = v), false)
+                                AdjustParam.WHITE_BALANCE -> onAdjustmentsChange(adj.copy(whiteBalance = v), false)
+                                AdjustParam.DETAILS -> onAdjustmentsChange(adj.copy(details = v), false)
+                                AdjustParam.NOISE_REDUCTION -> onAdjustmentsChange(adj.copy(noiseReduction = v), false)
+                                AdjustParam.BW_THRESHOLD -> onAdjustmentsChange(adj.copy(bwThreshold = v), false)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            if (activeParam != AdjustParam.CLARITY) {
+                                onAdjustmentsChange(adj, true)
                             }
                         },
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
-                            activeTrackColor = LaserCyan,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            activeTrackColor = TrustTeal,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f)
                         )
                     )
                 }
 
-                Button(
-                    onClick = onSavePage,
-                    enabled = !isProcessing,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = LaserCyan, contentColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .heightIn(min = 50.dp)
-                        .testTag("save_page_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save Page", fontWeight = FontWeight.SemiBold)
+                    if (canApplyToAll) {
+                        OutlinedButton(
+                            onClick = onApplyToAllPages,
+                            enabled = !isProcessing,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("apply_all_pages_button")
+                        ) {
+                            Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("All Pages", maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = onSavePage,
+                        enabled = !isProcessing,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = TrustTeal, contentColor = Color.White),
+                        modifier = Modifier.weight(1.3f).heightIn(min = 50.dp).testTag("save_page_button")
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Save Page", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

@@ -2,14 +2,22 @@ package com.example.imaging
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import com.example.model.ExportFormat
 import com.example.model.ExportOptions
 import com.example.model.PageOrientation
 import com.example.model.PdfPageSize
+import com.example.model.PdfTextAlign
 import com.example.model.ScanPage
 import com.example.model.sanitizeFileStem
 import kotlinx.coroutines.Dispatchers
@@ -22,18 +30,25 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Full-featured on-device PDF, JPG, PNG, ZIP exporter plus native PdfRenderer importer
+ * Full-featured on-device PDF, JPG, PNG, WEBP, ZIP exporter plus native PdfRenderer importer,
+ * rich page formatting (margins, borders, page numbers, watermark, styled heading/note text),
  * and standard PDF 1.4 128-bit RC4 password protection (ISO 32000-1 Algorithms 2, 3, 5, 6, 7).
  */
 object PdfExporter {
 
-    private const val PAGE_MARGIN_PT = 18f
+    private fun hasPageDecorations(options: ExportOptions): Boolean =
+        options.borderEnabled ||
+            options.pageNumbersEnabled ||
+            options.watermarkText.isNotBlank() ||
+            options.headingText.isNotBlank() ||
+            options.noteText.isNotBlank()
 
     /**
-     * Generates a PDF (optionally compressed and password-protected with standard RC4-128 encryption)
-     * directly from page image files so quality, page size, orientation, and encryption are exact.
+     * Generates a PDF (optionally formatted, compressed, and password-protected with standard
+     * RC4-128 encryption) directly from page image files so quality, layout, and encryption match.
      */
     suspend fun writePdfToStream(
         pages: List<ScanPage>,
@@ -43,24 +58,168 @@ object PdfExporter {
         if (pages.isEmpty()) return@withContext false
         val ordered = pages.sortedBy { it.orderIndex }
         val encodedPages = mutableListOf<Triple<ByteArray, Int, Int>>() // jpegBytes, imgW, imgH
+        val decorate = hasPageDecorations(options)
 
-        for (page in ordered) {
-            val bmp = DocumentProcessor.decodeBitmap(page.processedImagePath, maxDimension = options.resolution.maxDim)
+        for ((index, page) in ordered.withIndex()) {
+            val rawBmp = DocumentProcessor.decodeBitmap(page.processedImagePath, maxDimension = options.resolution.maxDim)
                 ?: continue
+            val finalBmp = if (decorate) {
+                composeFormattedPage(rawBmp, index, ordered.size, options).also {
+                    if (it !== rawBmp) rawBmp.recycle()
+                }
+            } else {
+                rawBmp
+            }
             try {
                 val baos = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.JPEG, options.quality.coerceIn(35, 96), baos)
-                encodedPages.add(Triple(baos.toByteArray(), bmp.width, bmp.height))
+                finalBmp.compress(Bitmap.CompressFormat.JPEG, options.quality.coerceIn(35, 96), baos)
+                encodedPages.add(Triple(baos.toByteArray(), finalBmp.width, finalBmp.height))
             } finally {
-                bmp.recycle()
+                finalBmp.recycle()
             }
         }
         if (encodedPages.isEmpty()) return@withContext false
 
-        val bytes = buildPdfBytes(encodedPages, options)
+        val bytes = buildPdfBytes(encodedPages, options, fullBleed = decorate)
         outputStream.write(bytes)
         outputStream.flush()
         true
+    }
+
+    private fun composeFormattedPage(
+        source: Bitmap,
+        pageIndex: Int,
+        totalPages: Int,
+        options: ExportOptions
+    ): Bitmap {
+        val (pageWpt, pageHpt) = resolvePageDimensions(
+            source.width,
+            source.height,
+            options.pageSize,
+            options.orientation,
+            options.customWidthPt,
+            options.customHeightPt
+        )
+        val scale = options.resolution.maxDim.toFloat() / maxOf(pageWpt, pageHpt).coerceAtLeast(1)
+        val canvasW = (pageWpt * scale).roundToInt().coerceIn(320, 2600)
+        val canvasH = (pageHpt * scale).roundToInt().coerceIn(320, 2600)
+        val ptToPx = canvasW.toFloat() / pageWpt.coerceAtLeast(1)
+
+        val out = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+
+        val marginPx = (options.marginPt.coerceIn(0f, 72f) * ptToPx)
+        val contentLeft = marginPx
+        val contentRight = canvasW - marginPx
+        val contentWidth = (contentRight - contentLeft).coerceAtLeast(100f)
+
+        val textColor = options.textColorHex.toInt()
+        val typeface = if (options.fontBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val align = when (options.textAlign) {
+            PdfTextAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
+            PdfTextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+            PdfTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+
+        var cursorTop = marginPx
+        var cursorBottom = canvasH - marginPx
+
+        if (options.borderEnabled) {
+            val strokeW = (1.5f * ptToPx).coerceAtLeast(2f)
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#CBD5D3")
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+            }
+            val inset = (marginPx * 0.5f).coerceAtLeast(strokeW * 2f)
+            canvas.drawRect(inset, inset, canvasW - inset, canvasH - inset, borderPaint)
+        }
+
+        // Heading text (shown on first page or every page if concise)
+        val heading = options.headingText.trim()
+        if (heading.isNotEmpty() && pageIndex == 0) {
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textColor
+                textSize = (options.fontSizePt.coerceIn(10f, 36f) * 1.25f) * ptToPx
+                this.typeface = Typeface.create(typeface, Typeface.BOLD)
+            }
+            val layout = StaticLayout.Builder
+                .obtain(heading, 0, heading.length, tp, contentWidth.roundToInt())
+                .setAlignment(align)
+                .setLineSpacing(0f, options.lineSpacing.coerceIn(1.0f, 2.0f))
+                .build()
+            canvas.save()
+            canvas.translate(contentLeft, cursorTop)
+            layout.draw(canvas)
+            canvas.restore()
+            cursorTop += layout.height + 10f * ptToPx
+        }
+
+        // Footer page number reservation
+        if (options.pageNumbersEnabled) {
+            val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#5F716E")
+                textSize = (10f * ptToPx).coerceAtLeast(14f)
+                textAlign = Paint.Align.CENTER
+            }
+            val numText = "Page ${pageIndex + 1} of $totalPages"
+            val baseline = cursorBottom - (4f * ptToPx)
+            canvas.drawText(numText, canvasW * 0.5f, baseline, numPaint)
+            cursorBottom -= (18f * ptToPx)
+        }
+
+        // Optional note block beneath image on first page
+        val note = options.noteText.trim()
+        val noteLayout = if (note.isNotEmpty() && pageIndex == 0) {
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textColor
+                textSize = options.fontSizePt.coerceIn(8f, 28f) * ptToPx
+                this.typeface = typeface
+            }
+            StaticLayout.Builder
+                .obtain(note, 0, note.length, tp, contentWidth.roundToInt())
+                .setAlignment(align)
+                .setLineSpacing(0f, options.lineSpacing.coerceIn(1.0f, 2.0f))
+                .build()
+        } else null
+        if (noteLayout != null) {
+            cursorBottom -= (noteLayout.height + 10f * ptToPx)
+        }
+
+        // Fit scan image in remaining rectangle
+        val availH = (cursorBottom - cursorTop).coerceAtLeast(64f)
+        val fitScale = min(contentWidth / source.width, availH / source.height)
+        val drawW = source.width * fitScale
+        val drawH = source.height * fitScale
+        val left = contentLeft + (contentWidth - drawW) * 0.5f
+        val top = cursorTop + (availH - drawH) * 0.5f
+        canvas.drawBitmap(source, null, RectF(left, top, left + drawW, top + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
+
+        // Draw note block under the image
+        if (noteLayout != null) {
+            canvas.save()
+            canvas.translate(contentLeft, cursorBottom + 8f * ptToPx)
+            noteLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        // Optional diagonal watermark
+        val watermark = options.watermarkText.trim()
+        if (watermark.isNotEmpty()) {
+            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(48, 13, 124, 114)
+                textSize = (canvasW * 0.09f).coerceAtLeast(28f)
+                this.typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.save()
+            canvas.rotate(-34f, canvasW * 0.5f, canvasH * 0.5f)
+            canvas.drawText(watermark, canvasW * 0.5f, canvasH * 0.5f, wmPaint)
+            canvas.restore()
+        }
+
+        return out
     }
 
     suspend fun exportToFile(
@@ -75,6 +234,7 @@ object PdfExporter {
             ExportFormat.ZIP -> FileOutputStream(destFile).use { writeImagesZipToStream(pages, it, options) }
             ExportFormat.JPG -> exportSingleImage(pages.first(), destFile, Bitmap.CompressFormat.JPEG, options)
             ExportFormat.PNG -> exportSingleImage(pages.first(), destFile, Bitmap.CompressFormat.PNG, options)
+            ExportFormat.WEBP -> exportSingleImage(pages.first(), destFile, DocumentProcessor.webpFormat(), options)
         }
         if (ok && destFile.exists()) destFile else null
     }
@@ -93,6 +253,7 @@ object PdfExporter {
                     ExportFormat.ZIP -> writeImagesZipToStream(pages, stream, options)
                     ExportFormat.JPG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.JPEG, options)
                     ExportFormat.PNG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.PNG, options)
+                    ExportFormat.WEBP -> writeSingleImageStream(pages.first(), stream, DocumentProcessor.webpFormat(), options)
                 }
             } ?: false
         }.getOrDefault(false)
@@ -197,7 +358,8 @@ object PdfExporter {
      */
     private fun buildPdfBytes(
         pages: List<Triple<ByteArray, Int, Int>>,
-        options: ExportOptions
+        options: ExportOptions,
+        fullBleed: Boolean = false
     ): ByteArray {
         val password = options.password.trim()
         val useEncryption = password.isNotEmpty()
@@ -221,14 +383,18 @@ object PdfExporter {
         val kidsStr = pageKids.joinToString(" ") { "$it 0 R" }
         addObj(2, "<< /Type /Pages /Kids [ $kidsStr ] /Count ${pages.size} >>".toByteArray(Charsets.ISO_8859_1))
 
+        val margin = if (fullBleed) 0f else options.marginPt.coerceIn(0f, 72f)
         pages.forEachIndexed { i, (jpegBytes, imgW, imgH) ->
             val imgId = 3 + i * 3
             val contentId = 4 + i * 3
             val pageId = 5 + i * 3
 
-            val (pageW, pageH) = resolvePageDimensions(imgW, imgH, options.pageSize, options.orientation)
-            val availW = pageW - PAGE_MARGIN_PT * 2f
-            val availH = pageH - PAGE_MARGIN_PT * 2f
+            val (pageW, pageH) = resolvePageDimensions(
+                imgW, imgH, options.pageSize, options.orientation,
+                options.customWidthPt, options.customHeightPt
+            )
+            val availW = (pageW - margin * 2f).coerceAtLeast(100f)
+            val availH = (pageH - margin * 2f).coerceAtLeast(100f)
             val scale = min(availW / imgW, availH / imgH)
             val drawW = imgW * scale
             val drawH = imgH * scale
@@ -300,14 +466,20 @@ object PdfExporter {
         imgW: Int,
         imgH: Int,
         size: PdfPageSize,
-        orientation: PageOrientation
+        orientation: PageOrientation,
+        customWidthPt: Int = 595,
+        customHeightPt: Int = 760
     ): Pair<Int, Int> {
         if (size == PdfPageSize.ORIGINAL) {
             val baseW = 595
             val aspect = imgH.toFloat() / imgW.coerceAtLeast(1)
             return baseW to (baseW * aspect).toInt().coerceIn(320, 1200)
         }
-        val (w, h) = size.widthPt to size.heightPt
+        val (w, h) = if (size == PdfPageSize.CUSTOM) {
+            customWidthPt.coerceIn(250, 1400) to customHeightPt.coerceIn(250, 1800)
+        } else {
+            size.widthPt to size.heightPt
+        }
         return if (orientation == PageOrientation.LANDSCAPE) h to w else w to h
     }
 

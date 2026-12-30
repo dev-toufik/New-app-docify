@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import com.example.model.LibraryTab
 import com.example.model.ScanDocument
 import com.example.model.ScanFolder
 import com.example.model.SortOption
+import com.example.ui.theme.GlassCard
 
 @Composable
 fun LibraryScreen(
@@ -163,18 +165,17 @@ fun LibraryScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+            modifier = Modifier.fillMaxSize().animateContentSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (activeTab == LibraryTab.FOLDERS) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (folders.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                            GlassCard(
+                                shape = RoundedCornerShape(18.dp),
+                                elevation = 5.dp,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -263,10 +264,9 @@ fun LibraryScreen(
                 }
             } else {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    GlassCard(
+                        shape = RoundedCornerShape(20.dp),
+                        elevation = 6.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {

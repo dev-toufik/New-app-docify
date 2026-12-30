@@ -29,6 +29,7 @@ import com.example.model.ExportOptions
 import com.example.model.IdCardLayout
 import com.example.model.IdCardSession
 import com.example.model.IdCardType
+import com.example.model.ImageAdjustments
 import com.example.model.LibraryTab
 import com.example.model.NormPoint
 import com.example.model.PendingPageEdit
@@ -62,6 +63,10 @@ sealed interface ScreenRoute {
     data object Tools : ScreenRoute
     data object Settings : ScreenRoute
     data object Backup : ScreenRoute
+    data object ImageTools : ScreenRoute
+    data object AudioEditor : ScreenRoute
+    data object Converter : ScreenRoute
+    data object Compressor : ScreenRoute
     data class Camera(
         val targetDocumentId: Long? = null,
         val mode: ScanMode = ScanMode.DOCUMENT,
@@ -189,8 +194,16 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     private val _canRedo = MutableStateFlow(false)
     val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
+    private val _canUndoEnhance = MutableStateFlow(false)
+    val canUndoEnhance: StateFlow<Boolean> = _canUndoEnhance.asStateFlow()
+
+    private val _canRedoEnhance = MutableStateFlow(false)
+    val canRedoEnhance: StateFlow<Boolean> = _canRedoEnhance.asStateFlow()
+
     private val undoStack = ArrayDeque<DocumentUndoSnapshot>()
     private val redoStack = ArrayDeque<DocumentUndoSnapshot>()
+    private val enhanceUndoStack = ArrayDeque<Pair<ScanFilter, ImageAdjustments>>()
+    private val enhanceRedoStack = ArrayDeque<Pair<ScanFilter, ImageAdjustments>>()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 10)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -219,6 +232,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             SortOption.DATE_DESC -> byQuery.sortedByDescending { it.updatedAt }
             SortOption.NAME_ASC -> byQuery.sortedBy { it.title.lowercase() }
             SortOption.SIZE_DESC -> byQuery.sortedByDescending { it.totalByteSize }
+            SortOption.TYPE -> byQuery.sortedWith(compareBy({ it.docType.label }, { it.title.lowercase() }))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -237,9 +251,15 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openImageTools() { _route.value = ScreenRoute.ImageTools }
+    fun openAudioEditor() { _route.value = ScreenRoute.AudioEditor }
+    fun openConverter() { _route.value = ScreenRoute.Converter }
+    fun openCompressor() { _route.value = ScreenRoute.Compressor }
+
     fun goBackFromSubScreen() {
         _route.value = when (val current = _route.value) {
             is ScreenRoute.Backup -> ScreenRoute.Settings
+            is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> lastReturnTab
             is ScreenRoute.IdCardPreview -> ScreenRoute.IdCardSetup
             is ScreenRoute.IdCardSetup -> lastReturnTab
             is ScreenRoute.Document -> {
@@ -318,6 +338,33 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateIdCardLayout(layout: IdCardLayout) {
         _idCardSession.value = _idCardSession.value.copy(layout = layout)
+    }
+
+    fun updateIdCardMargin(marginDp: Int) {
+        _idCardSession.value = _idCardSession.value.copy(marginDp = marginDp.coerceIn(8, 80))
+    }
+
+    fun updateIdCardSpacing(spacingDp: Int) {
+        _idCardSession.value = _idCardSession.value.copy(spacingDp = spacingDp.coerceIn(4, 72))
+    }
+
+    fun updateIdCardScale(scale: Float) {
+        _idCardSession.value = _idCardSession.value.copy(cardScale = scale.coerceIn(0.65f, 1.0f))
+    }
+
+    fun toggleIdCardBorder(show: Boolean) {
+        _idCardSession.value = _idCardSession.value.copy(showBorder = show)
+    }
+
+    fun updateIdCardExportFormat(format: ExportFormat) {
+        _idCardSession.value = _idCardSession.value.copy(exportFormat = format)
+    }
+
+    fun updateIdCardCustomSize(widthPx: Int, heightPx: Int) {
+        _idCardSession.value = _idCardSession.value.copy(
+            customWidthPx = widthPx.coerceIn(600, 2400),
+            customHeightPx = heightPx.coerceIn(600, 2600)
+        )
     }
 
     fun openIdCardPreview() {
@@ -465,7 +512,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val isId = mode == ScanMode.ID_CARD
-            val defaultFilter = if (isId) ScanFilter.COLOR_DOCUMENT else prefs.settings.value.defaultFilter
+            val defaultFilter = if (isId) ScanFilter.COLOR_ENHANCEMENT else prefs.settings.value.defaultFilter
             val edit = PendingPageEdit(
                 documentId = targetDocumentId,
                 existingPageId = null,
@@ -619,6 +666,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             _events.tryEmit(UiEvent.ShowMessage("Adjust corners into a valid rectangle"))
             return
         }
+        enhanceUndoStack.clear()
+        enhanceRedoStack.clear()
+        _canUndoEnhance.value = false
+        _canRedoEnhance.value = false
         viewModelScope.launch {
             repository.saveDraft(current.rawImagePath, current.documentId, current.docType, current.sideLabel, current.quad, current.filter)
         }
@@ -626,8 +677,51 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         regenerateEnhancePreview(current)
     }
 
+    private fun pushEnhanceUndo(edit: PendingPageEdit) {
+        enhanceUndoStack.addLast(edit.filter to edit.adjustments)
+        if (enhanceUndoStack.size > 25) enhanceUndoStack.removeFirst()
+        enhanceRedoStack.clear()
+        _canUndoEnhance.value = enhanceUndoStack.isNotEmpty()
+        _canRedoEnhance.value = false
+    }
+
+    fun undoEnhanceChange() {
+        val current = _pendingEdit.value ?: return
+        val prev = enhanceUndoStack.removeLastOrNull() ?: return
+        enhanceRedoStack.addLast(current.filter to current.adjustments)
+        val updated = current.copy(
+            filter = prev.first,
+            adjustments = prev.second,
+            brightness = prev.second.brightness,
+            contrast = prev.second.contrast,
+            sharpness = prev.second.sharpness
+        )
+        _pendingEdit.value = updated
+        _canUndoEnhance.value = enhanceUndoStack.isNotEmpty()
+        _canRedoEnhance.value = enhanceRedoStack.isNotEmpty()
+        regenerateEnhancePreview(updated)
+    }
+
+    fun redoEnhanceChange() {
+        val current = _pendingEdit.value ?: return
+        val next = enhanceRedoStack.removeLastOrNull() ?: return
+        enhanceUndoStack.addLast(current.filter to current.adjustments)
+        val updated = current.copy(
+            filter = next.first,
+            adjustments = next.second,
+            brightness = next.second.brightness,
+            contrast = next.second.contrast,
+            sharpness = next.second.sharpness
+        )
+        _pendingEdit.value = updated
+        _canUndoEnhance.value = enhanceUndoStack.isNotEmpty()
+        _canRedoEnhance.value = enhanceRedoStack.isNotEmpty()
+        regenerateEnhancePreview(updated)
+    }
+
     fun setPendingFilter(filter: ScanFilter) {
         val current = _pendingEdit.value ?: return
+        pushEnhanceUndo(current)
         val updated = current.copy(filter = filter)
         _pendingEdit.value = updated
         regenerateEnhancePreview(updated)
@@ -640,38 +734,85 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         regenerateEnhancePreview(updated, debounceMs = 90L)
     }
 
+    fun setPendingAdjustments(adjustments: ImageAdjustments, recordUndo: Boolean = false) {
+        val current = _pendingEdit.value ?: return
+        if (recordUndo) pushEnhanceUndo(current)
+        val updated = current.copy(
+            brightness = adjustments.brightness,
+            contrast = adjustments.contrast,
+            sharpness = adjustments.sharpness,
+            adjustments = adjustments
+        )
+        _pendingEdit.value = updated
+        regenerateEnhancePreview(updated, debounceMs = 85L)
+    }
+
     fun setPendingBrightness(brightness: Float) {
         val current = _pendingEdit.value ?: return
-        val updated = current.copy(brightness = brightness.coerceIn(-1f, 1f))
-        _pendingEdit.value = updated
-        regenerateEnhancePreview(updated, debounceMs = 90L)
+        setPendingAdjustments(current.adjustments.copy(brightness = brightness.coerceIn(-1f, 1f)))
     }
 
     fun setPendingContrast(contrast: Float) {
         val current = _pendingEdit.value ?: return
-        val updated = current.copy(contrast = contrast.coerceIn(0.5f, 2f))
-        _pendingEdit.value = updated
-        regenerateEnhancePreview(updated, debounceMs = 90L)
+        setPendingAdjustments(current.adjustments.copy(contrast = contrast.coerceIn(0.5f, 2f)))
     }
 
     fun setPendingSharpness(sharpness: Float) {
         val current = _pendingEdit.value ?: return
-        val updated = current.copy(sharpness = sharpness.coerceIn(0f, 1f))
-        _pendingEdit.value = updated
-        regenerateEnhancePreview(updated, debounceMs = 90L)
+        setPendingAdjustments(current.adjustments.copy(sharpness = sharpness.coerceIn(0f, 1f)))
     }
 
     fun resetEnhancementsToOriginal() {
         val current = _pendingEdit.value ?: return
+        pushEnhanceUndo(current)
+        val neutral = ImageAdjustments(sharpness = 0f)
         val updated = current.copy(
             filter = ScanFilter.ORIGINAL,
             clarity = 0.55f,
             brightness = 0f,
             contrast = 1f,
-            sharpness = 0f
+            sharpness = 0f,
+            adjustments = neutral
         )
         _pendingEdit.value = updated
         regenerateEnhancePreview(updated)
+    }
+
+    fun applyCurrentEnhanceToAllPages() {
+        val current = _pendingEdit.value ?: return
+        val docId = current.documentId ?: return
+        previewJob?.cancel()
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            setBusy(true, "Applying to all ${doc.pages.size} pages...")
+            var count = 0
+            for (page in doc.pages) {
+                val out = repository.newStagingPreviewFile()
+                val ok = DocumentProcessor.processPage(
+                    rawImagePath = page.rawImagePath,
+                    quad = page.quad,
+                    filter = current.filter,
+                    clarity = current.clarity,
+                    rotationDegrees = page.rotationDegrees,
+                    outputFile = out,
+                    brightness = current.adjustments.brightness,
+                    contrast = current.adjustments.contrast,
+                    sharpness = current.adjustments.sharpness,
+                    maxDimension = 1800,
+                    adjustments = current.adjustments
+                )
+                if (ok) {
+                    repository.updatePageImageOnly(page, out.absolutePath, current.filter, current.clarity, page.rotationDegrees)
+                    count++
+                } else {
+                    runCatching { out.delete() }
+                }
+            }
+            _pendingEdit.value = null
+            setBusy(false)
+            openDocument(docId)
+            _events.tryEmit(UiEvent.ShowMessage("Applied ${current.filter.displayLabel} to $count page(s)"))
+        }
     }
 
     private fun regenerateEnhancePreview(edit: PendingPageEdit, debounceMs: Long = 0L) {
@@ -687,10 +828,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 clarity = edit.clarity,
                 rotationDegrees = edit.rotationDegrees,
                 outputFile = outFile,
-                brightness = edit.brightness,
-                contrast = edit.contrast,
-                sharpness = edit.sharpness,
-                maxDimension = 1400
+                brightness = edit.adjustments.brightness,
+                contrast = edit.adjustments.contrast,
+                sharpness = edit.adjustments.sharpness,
+                maxDimension = 1400,
+                adjustments = edit.adjustments
             )
             setBusy(false)
             if (ok) {
@@ -716,10 +858,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 clarity = current.clarity,
                 rotationDegrees = current.rotationDegrees,
                 outputFile = finalFile,
-                brightness = current.brightness,
-                contrast = current.contrast,
-                sharpness = current.sharpness,
-                maxDimension = 1850
+                brightness = current.adjustments.brightness,
+                contrast = current.adjustments.contrast,
+                sharpness = current.adjustments.sharpness,
+                maxDimension = 1850,
+                adjustments = current.adjustments
             )
             if (!ok) {
                 setBusy(false)
@@ -804,6 +947,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                     backPath = back,
                     layout = session.layout,
                     marginPx = session.marginDp * 2,
+                    spacingPx = session.spacingDp * 2,
+                    cardScale = session.cardScale,
+                    showBorder = session.showBorder,
+                    customWidthPx = session.customWidthPx,
+                    customHeightPx = session.customHeightPx,
                     outputFile = sheetFile
                 )
                 if (!ok) {
@@ -819,10 +967,15 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                     filter = session.frontFilter
                 ).also { runCatching { sheetFile.delete() } }
             }
+            val chosenFormat = session.exportFormat
             setBusy(false)
             _idCardSession.value = IdCardSession()
             openDocument(docId)
             _events.tryEmit(UiEvent.ShowMessage("ID card saved locally (excluded from auto cloud backup)"))
+            if (chosenFormat != ExportFormat.PDF) {
+                val stem = sanitizeFileStem(title)
+                shareExport(docId, ExportOptions(format = chosenFormat, fileName = stem))
+            }
         }
     }
 

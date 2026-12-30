@@ -100,10 +100,71 @@ class ExampleUnitTest {
 
     @Test
     fun scanFilter_migratesLegacyV1NamesAndResolvesV2Entries() {
-        assertEquals(ScanFilter.ENHANCED_TEXT, ScanFilter.fromStored("BW_CRISP"))
-        assertEquals(ScanFilter.COLOR_DOCUMENT, ScanFilter.fromStored("COLOR_BOOST"))
-        assertEquals(ScanFilter.BACKGROUND_CLEANUP, ScanFilter.fromStored("BACKGROUND_CLEANUP"))
+        assertEquals(ScanFilter.ENHANCE, ScanFilter.fromStored("BW_CRISP"))
+        assertEquals(ScanFilter.MAGIC_COLOR, ScanFilter.fromStored("ENHANCED_TEXT"))
+        assertEquals(ScanFilter.COLOR_ENHANCEMENT, ScanFilter.fromStored("COLOR_BOOST"))
+        assertEquals(ScanFilter.COLOR_ENHANCEMENT, ScanFilter.fromStored("COLOR_DOCUMENT"))
+        assertEquals(ScanFilter.NO_SHADOW, ScanFilter.fromStored("BACKGROUND_CLEANUP"))
         assertEquals(ScanFilter.BLACK_AND_WHITE, ScanFilter.fromStored("BLACK_AND_WHITE"))
-        assertEquals(ScanFilter.ENHANCED_TEXT, ScanFilter.fromStored("UNKNOWN_FILTER"))
+        assertEquals(ScanFilter.MAGIC_COLOR, ScanFilter.fromStored("UNKNOWN_FILTER"))
+        assertEquals(9, ScanFilter.entries.size)
+    }
+
+    @Test
+    fun imageAdjustments_detectsNeutralAndModifiedStates() {
+        val neutral = com.example.model.ImageAdjustments()
+        assertTrue(neutral.isNeutral())
+        assertFalse(neutral.copy(temperature = 0.25f).isNeutral())
+        assertFalse(neutral.copy(noiseReduction = 0.3f).isNeutral())
+    }
+
+    @Test
+    fun imageTools_computesAspectLockedSizesAndSupportedConversions() {
+        val (w, h) = com.example.imaging.ImageToolsEngine.computeTargetSize(
+            srcW = 2000, srcH = 1000, resizePercent = null, targetWidth = 800, targetHeight = null, keepAspectRatio = true
+        )
+        assertEquals(800, w)
+        assertEquals(400, h)
+
+        val (pw, ph) = com.example.imaging.ImageToolsEngine.computeTargetSize(
+            srcW = 1000, srcH = 800, resizePercent = 50, targetWidth = null, targetHeight = null, keepAspectRatio = true
+        )
+        assertEquals(500, pw)
+        assertEquals(400, ph)
+
+        assertTrue("PDF" in com.example.imaging.ImageToolsEngine.supportedConversionsForExtension("jpg"))
+        assertTrue("WEBP" in com.example.imaging.ImageToolsEngine.supportedConversionsForExtension("png"))
+        assertTrue("JPG ZIP" in com.example.imaging.ImageToolsEngine.supportedConversionsForExtension("pdf"))
+        assertTrue("M4A" in com.example.imaging.ImageToolsEngine.supportedConversionsForExtension("wav"))
+        assertTrue(com.example.imaging.ImageToolsEngine.supportedConversionsForExtension("unknown").isEmpty())
+    }
+
+    @Test
+    fun audioEditor_trimsMergesFadesAndRoundTripsWavPcm() {
+        val clipA = com.example.audio.AudioEditorEngine.generateSineTestPcm(durationMs = 500L, frequencyHz = 440.0, sampleRate = 16000)
+        val clipB = com.example.audio.AudioEditorEngine.generateSineTestPcm(durationMs = 300L, frequencyHz = 880.0, sampleRate = 16000)
+
+        val trimmed = com.example.audio.AudioEditorEngine.trimPcm(clipA, startMs = 100L, endMs = 350L)
+        assertTrue(trimmed.durationMs in 240L..260L)
+
+        val merged = com.example.audio.AudioEditorEngine.mergePcm(listOf(clipA, clipB))
+        assertTrue(merged.durationMs in 790L..810L)
+
+        val faded = com.example.audio.AudioEditorEngine.applyVolumeAndFades(clipA, volume = 1.2f, fadeInMs = 50L, fadeOutMs = 50L)
+        assertEquals(0, faded.samples.first().toInt())
+        assertEquals(0, faded.samples.last().toInt())
+
+        val wavBytes = com.example.audio.AudioEditorEngine.encodeWavBytes(clipA)
+        val decoded = com.example.audio.AudioEditorEngine.decodeWavBytes(wavBytes)
+        assertNotNull(decoded)
+        decoded!!
+        assertEquals(clipA.sampleRate, decoded.sampleRate)
+        assertEquals(clipA.channels, decoded.channels)
+        assertEquals(clipA.samples.size, decoded.samples.size)
+        assertEquals(clipA.samples[100], decoded.samples[100])
+
+        val peaks = clipA.computeWaveformPeaks(48)
+        assertEquals(48, peaks.size)
+        assertTrue(peaks.all { it in 0f..1f })
     }
 }

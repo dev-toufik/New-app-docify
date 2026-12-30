@@ -1,9 +1,15 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,17 +34,21 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -49,11 +59,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,7 +82,11 @@ import com.example.R
 import com.example.model.DraftState
 import com.example.model.ScanDocument
 import com.example.model.formatByteSize
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.LocalLiquidGlass
 import com.example.ui.theme.TrustTeal
+import com.example.ui.theme.glassPressScale
+import com.example.ui.theme.liquidGlass
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -91,6 +108,10 @@ fun HomeScreen(
     onBookScan: () -> Unit,
     onImportGallery: () -> Unit,
     onImportPdf: () -> Unit,
+    onOpenImageTools: () -> Unit = {},
+    onOpenAudioEditor: () -> Unit = {},
+    onOpenConverter: () -> Unit = {},
+    onOpenCompressor: () -> Unit = {},
     onOpenDocument: (Long) -> Unit,
     onToggleFavorite: (ScanDocument) -> Unit,
     onOpenSettings: () -> Unit,
@@ -110,7 +131,7 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Classic minimalist top header
@@ -176,17 +197,24 @@ fun HomeScreen(
             )
         }
 
-        // Draft Recovery Strip (only visible when unsaved draft exists)
-        if (draft != null) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+        // Draft Recovery Strip (animated entrance/exit)
+        item {
+            AnimatedVisibility(
+                visible = draft != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                GlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    strong = true,
+                    elevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f))
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -214,12 +242,11 @@ fun HomeScreen(
             }
         }
 
-        // Classic 4-icon Quick Tools Card + subtle Import PDF / Quick Scan strip
+        // Liquid Glass 4-icon Quick Tools Card + Quick Scan / Import PDF strip
         item {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+            GlassCard(
+                shape = RoundedCornerShape(22.dp),
+                elevation = 8.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -327,6 +354,55 @@ fun HomeScreen(
             }
         }
 
+        // All-in-One Studio Tools row
+        item {
+            GlassCard(
+                shape = RoundedCornerShape(20.dp),
+                elevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    ClassicToolIcon(
+                        label = "Image",
+                        icon = Icons.Outlined.Tune,
+                        highlighted = false,
+                        testTag = "home_image_tools",
+                        onClick = onOpenImageTools,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClassicToolIcon(
+                        label = "Audio",
+                        icon = Icons.Outlined.GraphicEq,
+                        highlighted = false,
+                        testTag = "home_audio_tools",
+                        onClick = onOpenAudioEditor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClassicToolIcon(
+                        label = "Convert",
+                        icon = Icons.Outlined.SwapHoriz,
+                        highlighted = false,
+                        testTag = "home_converter_tools",
+                        onClick = onOpenConverter,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ClassicToolIcon(
+                        label = "Compress",
+                        icon = Icons.Outlined.Compress,
+                        highlighted = false,
+                        testTag = "home_compressor_tools",
+                        onClick = onOpenCompressor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
         // Section header
         item {
             Row(
@@ -374,10 +450,9 @@ fun HomeScreen(
         // Recent Documents or Calm Minimal Empty State
         if (displayed.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                GlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -442,10 +517,9 @@ fun HomeScreen(
             }
         } else {
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                GlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -503,10 +577,16 @@ fun ClassicSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .liquidGlass(
+                shape = RoundedCornerShape(16.dp),
+                strong = false,
+                elevation = 4.dp
+            ),
+        contentAlignment = Alignment.CenterStart
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -561,10 +641,20 @@ private fun ClassicToolIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val glass = LocalLiquidGlass.current
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .glassPressScale(interactionSource, pressedScale = 0.92f)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = primary.copy(alpha = 0.2f)),
+                onClick = onClick
+            )
             .padding(vertical = 4.dp, horizontal = 2.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -572,25 +662,46 @@ private fun ClassicToolIcon(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(50.dp)
+                .then(
+                    if (highlighted) Modifier.shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = primary.copy(alpha = 0.45f),
+                        spotColor = primary.copy(alpha = 0.45f)
+                    ) else Modifier
+                )
                 .clip(CircleShape)
                 .background(
-                    if (highlighted) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.primaryContainer
+                    if (highlighted) Brush.linearGradient(listOf(Color(0xFF14B8A6), primary, secondary))
+                    else Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.72f else 0.92f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.42f else 0.6f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        if (highlighted) listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.14f))
+                        else listOf(glass.rimHighlight, glass.rimShadow.copy(alpha = 0.25f))
+                    ),
+                    shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.primary,
+                tint = if (highlighted) Color.White else primary,
                 modifier = Modifier.size(22.dp)
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -606,11 +717,10 @@ fun DocumentGridCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    GlassCard(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(18.dp),
+        elevation = 6.dp,
         modifier = modifier.testTag("doc_card_${doc.id}")
     ) {
         Column {
@@ -801,10 +911,9 @@ fun DocumentListRow(
             content()
         }
     } else {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        GlassCard(
+            shape = RoundedCornerShape(18.dp),
+            elevation = 5.dp,
             modifier = modifier.fillMaxWidth().testTag("doc_row_${doc.id}")
         ) {
             content()

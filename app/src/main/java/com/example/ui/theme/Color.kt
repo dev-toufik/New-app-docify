@@ -2,28 +2,29 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Docify Classic Minimalist Palette (Oken Scanner inspired) — Light
-val CanvasLight = Color(0xFFF6F7F9)
+// Docify Clean Minimal Palette — Light (White + Teal/Emerald Accent)
+val CanvasLight = Color(0xFFF6F9F8)
 val SurfaceWhite = Color(0xFFFFFFFF)
-val SurfaceMutedLight = Color(0xFFF0F2F6)
-val SurfaceSubtleLight = Color(0xFFFAFBFC)
-val NavyDeep = Color(0xFF10203F)
-val NavyText = Color(0xFF141821)
-val SlateSecondary = Color(0xFF647084)
-val BorderLight = Color(0xFFE3E7EE)
-val BorderSubtleLight = Color(0xFFECEFF4)
+val SurfaceMutedLight = Color(0xFFEEF3F1)
+val SurfaceSubtleLight = Color(0xFFF9FBFA)
+val InkPrimary = Color(0xFF102220)
+val NavyDeep = Color(0xFF0E2B28)
+val SlateSecondary = Color(0xFF5A6E6B)
+val BorderLight = Color(0xFFDCE6E3)
+val BorderSubtleLight = Color(0xFFE7EEEC)
 
-// Classic Restrained Royal Blue Accents
-val DocifyBlue = Color(0xFF1B4FD8)
-val DocifyBlueDark = Color(0xFF143CA8)
-val DocifyBlueSoft = Color(0xFFEBF1FD)
-val OnDocifyBlueSoft = Color(0xFF0E2B7A)
+// Primary Teal / Emerald Brand Accents
+val DocifyTeal = Color(0xFF0D7C72)
+val DocifyTealDark = Color(0xFF0A6159)
+val DocifyTealSoft = Color(0xFFE4F4F2)
+val OnDocifyTealSoft = Color(0xFF094742)
 
-val LaserCyan = Color(0xFF3B82F6)
-val LaserCyanSoft = Color(0xFFEFF6FF)
-val OnLaserCyanSoft = Color(0xFF1E3A8A)
+// Secondary Mint / Sage Accent
+val AccentEmerald = Color(0xFF0F9D7A)
+val AccentEmeraldSoft = Color(0xFFE6F7F1)
+val OnAccentEmeraldSoft = Color(0xFF084C3B)
 
-// Semantic Colors (muted & trustworthy)
+// Semantic Colors
 val TrustTeal = Color(0xFF0F766E)
 val TrustTealSoft = Color(0xFFE6F4F2)
 val OnTrustTealSoft = Color(0xFF0B4F4A)
@@ -33,32 +34,30 @@ val DangerCrimson = Color(0xFFC82829)
 val DangerCrimsonSoft = Color(0xFFFDECEC)
 val OnDangerCrimsonSoft = Color(0xFF7F1D1D)
 
-// Refined Slate-Charcoal Dark Palette
-val CanvasDark = Color(0xFF0E1117)
-val SurfaceDark = Color(0xFF161B24)
-val SurfaceVariantDark = Color(0xFF1F2633)
-val SurfaceHighDark = Color(0xFF283142)
-val InkDark = Color(0xFFF1F4F9)
-val SlateDark = Color(0xFF97A3B6)
-val BorderDark = Color(0xFF2A3344)
+// Refined Dark Slate-Teal Palette
+val CanvasDark = Color(0xFF0B1211)
+val SurfaceDark = Color(0xFF131D1B)
+val SurfaceVariantDark = Color(0xFF1B2826)
+val SurfaceHighDark = Color(0xFF233330)
+val InkDark = Color(0xFFECF3F2)
+val SlateDark = Color(0xFF8FA5A1)
+val BorderDark = Color(0xFF243432)
 
-val DocifyBlueLight = Color(0xFF6E9BFF)
-val BlueContainerDark = Color(0xFF182A52)
-val OnBlueContainerDark = Color(0xFFD9E5FF)
-
-val LaserCyanLight = Color(0xFF60A5FA)
-val CyanContainerDark = Color(0xFF172C47)
-val OnCyanContainerDark = Color(0xFFD3E7FE)
-
-val TrustTealLight = Color(0xFF56C9BE)
-val TealContainerDark = Color(0xFF103734)
+val DocifyTealLight = Color(0xFF4FD1C5)
+val TealContainerDark = Color(0xFF103835)
 val OnTealContainerDark = Color(0xFFC9F2EE)
 
+val AccentEmeraldLight = Color(0xFF5EEAD4)
+val EmeraldContainerDark = Color(0xFF12362E)
+val OnEmeraldContainerDark = Color(0xFFC6F5E8)
+
 // Camera & Crop Studio Backdrop
-val StudioVoid = Color(0xFF0B0E14)
-val StudioScrim = Color(0x990B0E14)
-val StudioGlass = Color(0xCC141A24)
+val StudioVoid = Color(0xFF090E0E)
+val StudioScrim = Color(0x99090E0E)
+val StudioGlass = Color(0xCC121B1A)
 val StudioBorder = Color(0x2EFFFFFF)
 
-// Overlay highlight (classic crisp sky-blue frame)
-val ScannerVermilionLight = Color(0xFF60A5FA)
+// Active scanner frame & highlight accent
+val ScannerAccentLight = Color(0xFF2DD4BF)
+val ScannerVermilionLight = ScannerAccentLight
+val LaserCyan = DocifyTeal

@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +60,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +79,9 @@ import coil.compose.AsyncImage
 import com.example.model.ScanDocument
 import com.example.model.ScanPage
 import com.example.model.formatByteSize
+import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TrustTeal
+import com.example.ui.theme.liquidGlass
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,9 +122,13 @@ fun DocumentScreen(
     val orderedPages = remember(document.pages) { document.pages.sortedBy { it.orderIndex } }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             Column {
                 CenterAlignedTopAppBar(
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
                     title = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -188,7 +197,7 @@ fun DocumentScreen(
                 )
                 androidx.compose.material3.HorizontalDivider(
                     thickness = 0.75.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 )
             }
         },
@@ -197,23 +206,25 @@ fun DocumentScreen(
                 onClick = onAddPageCamera,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 icon = { Icon(Icons.Outlined.AddAPhoto, contentDescription = null) },
-                text = { Text("Add Page") },
-                modifier = Modifier.testTag("doc_add_page_fab")
+                text = { Text("Add Page", fontWeight = FontWeight.SemiBold) },
+                modifier = Modifier
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .testTag("doc_add_page_fab")
             )
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    androidx.compose.material3.HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .liquidGlass(shape = RoundedCornerShape(22.dp), strong = true, elevation = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                         OutlinedButton(
                             onClick = {
                                 if (document.ocrText.isNotBlank()) showOcrDialog = true else onRunOcr()
@@ -229,21 +240,20 @@ fun DocumentScreen(
                         }
                         Button(
                             onClick = onOpenExportSheet,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("doc_export_button")
                         ) {
                             Icon(Icons.Outlined.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Export")
                         }
-                    }
                 }
             }
         },
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -267,10 +277,9 @@ fun DocumentScreen(
             }
 
             itemsIndexed(orderedPages, key = { _, p -> p.id }) { index, page ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                GlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 6.dp,
                     modifier = Modifier.fillMaxWidth().testTag("page_card_$index")
                 ) {
                     Row(

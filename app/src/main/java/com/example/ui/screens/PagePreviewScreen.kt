@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Crop
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.model.ScanPage
+import com.example.ui.theme.StudioGlassPill
 import com.example.ui.theme.StudioVoid
 import java.io.File
 
@@ -64,25 +66,32 @@ fun PagePreviewScreen(
             .navigationBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            StudioGlassPill(shape = CircleShape) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
+            }
+            StudioGlassPill {
                 Text(
                     text = if (ordered.isEmpty()) "Preview" else "Page ${pagerState.currentPage + 1} of ${ordered.size}",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                 )
             }
             if (ordered.isNotEmpty()) {
-                IconButton(onClick = { onEditPage(ordered[pagerState.currentPage]) }) {
-                    Icon(Icons.Outlined.Crop, contentDescription = "Edit page", tint = Color.White)
+                StudioGlassPill(shape = CircleShape) {
+                    IconButton(onClick = { onEditPage(ordered[pagerState.currentPage]) }) {
+                        Icon(Icons.Outlined.Crop, contentDescription = "Edit page", tint = Color.White)
+                    }
                 }
+            } else {
+                Box(modifier = Modifier.padding(24.dp))
             }
         }
 

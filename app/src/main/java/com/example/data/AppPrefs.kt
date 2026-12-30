@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class DocifySettings(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val autoCaptureEnabled: Boolean = true,
-    val defaultFilter: ScanFilter = ScanFilter.ENHANCED_TEXT,
+    val defaultFilter: ScanFilter = ScanFilter.MAGIC_COLOR,
     val appLockEnabled: Boolean = false,
     val autoBackupEnabled: Boolean = false,
     val backupConsentGiven: Boolean = false,
@@ -25,7 +25,7 @@ class AppPrefs(context: Context) {
 
     private fun load(): DocifySettings {
         val themeName = prefs.getString(KEY_THEME, ThemePreference.SYSTEM.name) ?: ThemePreference.SYSTEM.name
-        val filterName = prefs.getString(KEY_DEFAULT_FILTER, ScanFilter.ENHANCED_TEXT.name) ?: ScanFilter.ENHANCED_TEXT.name
+        val filterName = prefs.getString(KEY_DEFAULT_FILTER, ScanFilter.MAGIC_COLOR.name) ?: ScanFilter.MAGIC_COLOR.name
         val lastBackup = prefs.getLong(KEY_LAST_BACKUP, -1L).takeIf { it > 0L }
         return DocifySettings(
             themePreference = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.SYSTEM,

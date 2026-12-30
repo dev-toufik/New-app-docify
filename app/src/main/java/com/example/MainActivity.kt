@@ -72,21 +72,47 @@ import com.example.security.AppLockHelper
 import com.example.ui.FolioViewModel
 import com.example.ui.ScreenRoute
 import com.example.ui.UiEvent
+import com.example.ui.screens.AudioEditorScreen
 import com.example.ui.screens.CameraScreen
 import com.example.ui.screens.CloudBackupScreen
 import com.example.ui.screens.CropScreen
 import com.example.ui.screens.DocumentScreen
 import com.example.ui.screens.EnhanceScreen
 import com.example.ui.screens.ExportSheet
+import com.example.ui.screens.FileCompressorScreen
+import com.example.ui.screens.FileConverterScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IdCardPreviewScreen
 import com.example.ui.screens.IdCardSetupScreen
+import com.example.ui.screens.ImageToolsScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PagePreviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ToolsScreen
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.example.ui.theme.FloatingLiquidNavBar
 import com.example.ui.theme.FolioTheme
+import com.example.ui.theme.GlassNavItem
+import com.example.ui.theme.LiquidGlassBackdrop
+import com.example.ui.theme.LiquidGlassFab
+import com.example.ui.theme.LiquidProcessingOverlay
+import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
 
@@ -226,8 +252,12 @@ private fun DocifyAppRoot(
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
 
     val documentsLoaded by viewModel.documentsLoaded.collectAsStateWithLifecycle()
+    val canUndoEnhance by viewModel.canUndoEnhance.collectAsStateWithLifecycle()
+    val canRedoEnhance by viewModel.canRedoEnhance.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pendingRawSaveFile by remember { mutableStateOf<java.io.File?>(null) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
@@ -252,11 +282,30 @@ private fun DocifyAppRoot(
     val saveFileLauncher = rememberLauncherForActivityResult(
         contract = CreateDocumentWithMimeContract()
     ) { uri ->
+        val rawFile = pendingRawSaveFile
+        pendingRawSaveFile = null
         val targetDocId = viewModel.pendingSaveDocId
         viewModel.pendingSaveDocId = -1L
-        if (uri != null && targetDocId > 0L) {
+        if (uri != null && rawFile != null && rawFile.exists()) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        rawFile.inputStream().use { input -> input.copyTo(out) }
+                    } != null
+                }.getOrDefault(false)
+                snackbarHostState.showSnackbar(if (ok) "Saved ${rawFile.name}" else "Could not save file")
+            }
+        } else if (uri != null && targetDocId > 0L) {
             viewModel.writeExportToUri(targetDocId, uri)
         }
+    }
+
+    val onSaveRawFile: (java.io.File, String, String) -> Unit = { file, suggestedName, mime ->
+        pendingRawSaveFile = file
+        saveFileLauncher.launch(suggestedName to mime)
+    }
+    val onShowToast: (String) -> Unit = { msg ->
+        scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
     LaunchedEffect(Unit) {
@@ -285,84 +334,75 @@ private fun DocifyAppRoot(
         route is ScreenRoute.Tools || route is ScreenRoute.Settings
 
     val showScanFab = route is ScreenRoute.Home || route is ScreenRoute.Library
+    val reducedMotion = rememberReducedMotion()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            floatingActionButton = {
-                if (showScanFab) {
-                    FloatingActionButton(
-                        onClick = { viewModel.startCameraScan(ScanMode.DOCUMENT) },
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 3.dp,
-                            pressedElevation = 6.dp
-                        ),
-                        modifier = Modifier.size(60.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DocumentScanner,
-                            contentDescription = "Scan Document",
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+    fun routeRank(r: ScreenRoute): Int = when (r) {
+        is ScreenRoute.Home -> 0
+        is ScreenRoute.Library -> 1
+        is ScreenRoute.Tools -> 2
+        is ScreenRoute.Settings -> 3
+        is ScreenRoute.Backup -> 10
+        is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> 11
+        is ScreenRoute.IdCardSetup -> 12
+        is ScreenRoute.IdCardPreview -> 13
+        is ScreenRoute.Document -> 14
+        is ScreenRoute.PagePreview -> 15
+        is ScreenRoute.Camera -> 20
+        is ScreenRoute.Crop -> 21
+        is ScreenRoute.Enhance -> 22
+    }
+
+    LiquidGlassBackdrop(animate = showBottomBar) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = if (showBottomBar) 88.dp else 12.dp)
+                    )
                 }
-            },
-            bottomBar = {
-                if (showBottomBar) {
-                    Column {
-                        HorizontalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
+            ) { innerPadding ->
+                val isImmersive = route is ScreenRoute.Camera || route is ScreenRoute.Crop || route is ScreenRoute.Enhance
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            top = if (isImmersive) 0.dp else innerPadding.calculateTopPadding(),
+                            bottom = if (showBottomBar || isImmersive) 0.dp else innerPadding.calculateBottomPadding()
                         )
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            val navColors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            NavigationBarItem(
-                                selected = route is ScreenRoute.Home,
-                                onClick = { viewModel.navigateToTab(ScreenRoute.Home) },
-                                colors = navColors,
-                                icon = { Icon(if (route is ScreenRoute.Home) Icons.Rounded.Home else Icons.Outlined.Home, contentDescription = "Home") },
-                                label = { Text("Home") }
-                            )
-                            NavigationBarItem(
-                                selected = route is ScreenRoute.Library,
-                                onClick = { viewModel.navigateToTab(ScreenRoute.Library) },
-                                colors = navColors,
-                                icon = { Icon(if (route is ScreenRoute.Library) Icons.Rounded.Folder else Icons.Outlined.Folder, contentDescription = "Files") },
-                                label = { Text("Files") }
-                            )
-                            NavigationBarItem(
-                                selected = route is ScreenRoute.Tools,
-                                onClick = { viewModel.navigateToTab(ScreenRoute.Tools) },
-                                colors = navColors,
-                                icon = { Icon(if (route is ScreenRoute.Tools) Icons.Rounded.Build else Icons.Outlined.Build, contentDescription = "Tools") },
-                                label = { Text("Tools") }
-                            )
-                            NavigationBarItem(
-                                selected = route is ScreenRoute.Settings,
-                                onClick = { viewModel.navigateToTab(ScreenRoute.Settings) },
-                                colors = navColors,
-                                icon = { Icon(if (route is ScreenRoute.Settings) Icons.Rounded.Settings else Icons.Outlined.Settings, contentDescription = "Settings") },
-                                label = { Text("Settings") }
-                            )
-                        }
-                    }
-                }
-            }
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                when (val current = route) {
+                ) {
+                    AnimatedContent(
+                        targetState = route,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                val fromRank = routeRank(initialState)
+                                val toRank = routeRank(targetState)
+                                val goingIntoStudio = toRank >= 20 && fromRank < 20
+                                val leavingStudio = fromRank >= 20 && toRank < 20
+                                val bothTabs = fromRank in 0..3 && toRank in 0..3
+                                when {
+                                    goingIntoStudio -> (fadeIn(tween(240)) + slideInVertically(tween(280)) { it / 14 } + scaleIn(initialScale = 0.96f, animationSpec = tween(260))) togetherWith
+                                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
+                                    leavingStudio -> (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                                        (fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 12 })
+                                    bothTabs -> {
+                                        val dir = if (toRank >= fromRank) 1 else -1
+                                        (fadeIn(tween(210)) + slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { (it * 0.08f * dir).toInt() }) togetherWith
+                                            (fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { (-it * 0.06f * dir).toInt() })
+                                    }
+                                    toRank >= fromRank -> (fadeIn(tween(220)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 6 }) togetherWith
+                                        (fadeOut(tween(170)) + slideOutHorizontally(tween(190)) { -it / 10 } + scaleOut(targetScale = 0.97f))
+                                    else -> (fadeIn(tween(210)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it / 10 } + scaleIn(initialScale = 0.97f)) togetherWith
+                                        (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { it / 6 })
+                                }
+                            }
+                        },
+                        label = "docify_route_transition"
+                    ) { current ->
+                        when (current) {
                     is ScreenRoute.Home -> HomeScreen(
                         recentDocuments = allDocs,
                         searchQuery = searchQuery,
@@ -378,6 +418,10 @@ private fun DocifyAppRoot(
                         onBookScan = { viewModel.startCameraScan(ScanMode.BOOK) },
                         onImportGallery = { viewModel.pendingGalleryDocId = null; viewModel.requestGalleryImport() },
                         onImportPdf = viewModel::requestPdfImport,
+                        onOpenImageTools = viewModel::openImageTools,
+                        onOpenAudioEditor = viewModel::openAudioEditor,
+                        onOpenConverter = viewModel::openConverter,
+                        onOpenCompressor = viewModel::openCompressor,
                         onOpenDocument = viewModel::openDocument,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onOpenSettings = { viewModel.navigateToTab(ScreenRoute.Settings) },
@@ -424,7 +468,44 @@ private fun DocifyAppRoot(
                         onPdfToImages = viewModel::exportPdfPagesToImagesZip,
                         onRename = viewModel::renameDocument,
                         onProtect = viewModel::exportPasswordPdf,
-                        onRunOcr = { id -> viewModel.runOcrOnDocument(id, openResultCard = true) }
+                        onRunOcr = { id -> viewModel.runOcrOnDocument(id, openResultCard = true) },
+                        onOpenImageTools = viewModel::openImageTools,
+                        onOpenAudioEditor = viewModel::openAudioEditor,
+                        onOpenConverter = viewModel::openConverter,
+                        onOpenCompressor = viewModel::openCompressor
+                    )
+
+                    is ScreenRoute.ImageTools -> ImageToolsScreen(
+                        outputDir = viewModel.repository.exportsDir,
+                        onShareFile = onShareFile,
+                        onSaveFile = onSaveRawFile,
+                        onShowMessage = onShowToast,
+                        onBack = viewModel::goBackFromSubScreen
+                    )
+
+                    is ScreenRoute.AudioEditor -> AudioEditorScreen(
+                        outputDir = viewModel.repository.exportsDir,
+                        onShareFile = onShareFile,
+                        onSaveFile = onSaveRawFile,
+                        onShowMessage = onShowToast,
+                        onBack = viewModel::goBackFromSubScreen
+                    )
+
+                    is ScreenRoute.Converter -> FileConverterScreen(
+                        outputDir = viewModel.repository.exportsDir,
+                        onShareFile = onShareFile,
+                        onSaveFile = onSaveRawFile,
+                        onShowMessage = onShowToast,
+                        onBack = viewModel::goBackFromSubScreen
+                    )
+
+                    is ScreenRoute.Compressor -> FileCompressorScreen(
+                        documents = allDocs,
+                        outputDir = viewModel.repository.exportsDir,
+                        onShareFile = onShareFile,
+                        onSaveFile = onSaveRawFile,
+                        onShowMessage = onShowToast,
+                        onBack = viewModel::goBackFromSubScreen
                     )
 
                     is ScreenRoute.Settings -> SettingsScreen(
@@ -502,11 +583,15 @@ private fun DocifyAppRoot(
                         EnhanceScreen(
                             edit = edit,
                             isProcessing = isProcessing,
+                            canUndo = canUndoEnhance,
+                            canRedo = canRedoEnhance,
+                            canApplyToAll = edit.documentId != null,
                             onSelectFilter = viewModel::setPendingFilter,
                             onClarityChange = viewModel::setPendingClarity,
-                            onBrightnessChange = viewModel::setPendingBrightness,
-                            onContrastChange = viewModel::setPendingContrast,
-                            onSharpnessChange = viewModel::setPendingSharpness,
+                            onAdjustmentsChange = viewModel::setPendingAdjustments,
+                            onUndo = viewModel::undoEnhanceChange,
+                            onRedo = viewModel::redoEnhanceChange,
+                            onApplyToAllPages = viewModel::applyCurrentEnhanceToAllPages,
                             onRotateRight = { viewModel.rotatePendingPage(90) },
                             onResetToOriginal = viewModel::resetEnhancementsToOriginal,
                             onSavePage = viewModel::commitPendingPage,
@@ -526,6 +611,11 @@ private fun DocifyAppRoot(
                     is ScreenRoute.IdCardPreview -> IdCardPreviewScreen(
                         session = idCardSession,
                         onSelectLayout = viewModel::updateIdCardLayout,
+                        onMarginChange = viewModel::updateIdCardMargin,
+                        onSpacingChange = viewModel::updateIdCardSpacing,
+                        onScaleChange = viewModel::updateIdCardScale,
+                        onBorderToggle = viewModel::toggleIdCardBorder,
+                        onExportFormatChange = viewModel::updateIdCardExportFormat,
                         onSave = { title -> viewModel.saveIdCardDocument(title) },
                         onBack = viewModel::goBackFromSubScreen
                     )
@@ -578,38 +668,85 @@ private fun DocifyAppRoot(
                             onBack = viewModel::goBackFromSubScreen
                         )
                     }
-                }
-            }
-        }
-
-        // Export Bottom Sheet
-        exportDocId?.let { targetDocId ->
-            ExportSheet(
-                options = exportOptions,
-                onOptionsChange = viewModel::updateExportOptions,
-                onSaveToDevice = { opts -> viewModel.requestSaveExportToDevice(targetDocId, opts) },
-                onShare = { opts -> viewModel.shareExport(targetDocId, opts) },
-                onDismiss = viewModel::dismissExportSheet
-            )
-        }
-
-        // Global processing overlay for heavy image/PDF/OCR jobs
-        if (isProcessing && route !is ScreenRoute.Enhance && route !is ScreenRoute.Crop) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(processingLabel.ifEmpty { "Working..." }, style = MaterialTheme.typography.titleSmall)
+                        }
                     }
                 }
             }
+
+            // Floating Liquid Glass Scan FAB hovering cleanly above the capsule bar
+            AnimatedVisibility(
+                visible = showScanFab,
+                enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.8f, animationSpec = spring(dampingRatio = 0.7f)),
+                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.82f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 92.dp)
+            ) {
+                LiquidGlassFab(
+                    icon = Icons.Outlined.DocumentScanner,
+                    contentDescription = "Scan Document",
+                    onClick = { viewModel.startCameraScan(ScanMode.DOCUMENT) }
+                )
+            }
+
+            // Floating iOS-inspired Liquid Glass capsule bottom navigation bar
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.82f)) { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                FloatingLiquidNavBar(
+                    items = listOf(
+                        GlassNavItem(
+                            label = "Home",
+                            selected = route is ScreenRoute.Home,
+                            selectedIcon = Icons.Rounded.Home,
+                            unselectedIcon = Icons.Outlined.Home,
+                            onClick = { viewModel.navigateToTab(ScreenRoute.Home) }
+                        ),
+                        GlassNavItem(
+                            label = "Files",
+                            selected = route is ScreenRoute.Library,
+                            selectedIcon = Icons.Rounded.Folder,
+                            unselectedIcon = Icons.Outlined.Folder,
+                            onClick = { viewModel.navigateToTab(ScreenRoute.Library) }
+                        ),
+                        GlassNavItem(
+                            label = "Tools",
+                            selected = route is ScreenRoute.Tools,
+                            selectedIcon = Icons.Rounded.Build,
+                            unselectedIcon = Icons.Outlined.Build,
+                            onClick = { viewModel.navigateToTab(ScreenRoute.Tools) }
+                        ),
+                        GlassNavItem(
+                            label = "Settings",
+                            selected = route is ScreenRoute.Settings,
+                            selectedIcon = Icons.Rounded.Settings,
+                            unselectedIcon = Icons.Outlined.Settings,
+                            onClick = { viewModel.navigateToTab(ScreenRoute.Settings) }
+                        )
+                    )
+                )
+            }
+
+            // Export Bottom Sheet
+            exportDocId?.let { targetDocId ->
+                ExportSheet(
+                    options = exportOptions,
+                    onOptionsChange = viewModel::updateExportOptions,
+                    onSaveToDevice = { opts -> viewModel.requestSaveExportToDevice(targetDocId, opts) },
+                    onShare = { opts -> viewModel.shareExport(targetDocId, opts) },
+                    onDismiss = viewModel::dismissExportSheet
+                )
+            }
+
+            // Global Liquid Glass processing overlay for heavy image/PDF/OCR jobs
+            LiquidProcessingOverlay(
+                visible = isProcessing && route !is ScreenRoute.Enhance && route !is ScreenRoute.Crop,
+                label = processingLabel
+            )
         }
     }
 }

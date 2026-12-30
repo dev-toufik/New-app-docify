@@ -21,6 +21,8 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +30,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -101,7 +105,9 @@ import com.example.model.NormPoint
 import com.example.model.ScanMode
 import com.example.ui.theme.ScannerVermilionLight
 import com.example.ui.theme.StudioGlass
+import com.example.ui.theme.StudioGlassPill
 import com.example.ui.theme.StudioVoid
+import com.example.ui.theme.glassPressScale
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -441,10 +447,7 @@ private fun CameraCaptureView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                color = StudioGlass,
-                shape = CircleShape
-            ) {
+            StudioGlassPill(shape = CircleShape) {
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier.testTag("camera_close_button")
@@ -485,7 +488,7 @@ private fun CameraCaptureView(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(color = StudioGlass, shape = CircleShape) {
+                StudioGlassPill(shape = CircleShape) {
                     IconButton(
                         onClick = { autoCapture = !autoCapture },
                         modifier = Modifier.testTag("camera_autocapture_button")
@@ -498,7 +501,7 @@ private fun CameraCaptureView(
                         )
                     }
                 }
-                Surface(color = StudioGlass, shape = CircleShape) {
+                StudioGlassPill(shape = CircleShape) {
                     IconButton(
                         onClick = { showGrid = !showGrid },
                         modifier = Modifier.testTag("camera_grid_button")
@@ -511,7 +514,7 @@ private fun CameraCaptureView(
                         )
                     }
                 }
-                Surface(color = StudioGlass, shape = CircleShape) {
+                StudioGlassPill(shape = CircleShape) {
                     IconButton(
                         onClick = { flashEnabled = !flashEnabled },
                         modifier = Modifier.testTag("camera_flash_button")
@@ -569,17 +572,14 @@ private fun CameraCaptureView(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             // Import from Photo Picker (zero-permission)
-            Surface(
-                color = StudioGlass,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+            StudioGlassPill(
+                shape = RoundedCornerShape(16.dp),
+                onClick = onImportClick,
                 modifier = Modifier
                     .size(54.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onImportClick)
                     .testTag("camera_import_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Outlined.PhotoLibrary,
                         contentDescription = stringResource(R.string.cd_import_photo),
@@ -589,21 +589,39 @@ private fun CameraCaptureView(
                 }
             }
 
-            // Shutter button
+            // Shutter button with spring press bounce
+            val shutterInteraction = remember { MutableInteractionSource() }
+            val flashAlpha by animateFloatAsState(
+                targetValue = if (isCapturing) 0.42f else 0f,
+                animationSpec = tween(140),
+                label = "shutter_flash"
+            )
             Box(
                 modifier = Modifier
                     .size(78.dp)
+                    .glassPressScale(shutterInteraction, pressedScale = 0.89f)
                     .clip(CircleShape)
-                    .border(3.5.dp, Color.White, CircleShape)
+                    .border(
+                        3.5.dp,
+                        Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.65f))),
+                        CircleShape
+                    )
                     .padding(6.dp)
                     .clip(CircleShape)
                     .background(if (cameraError != null || isCapturing) Color.Gray else Color.White)
-                    .clickable(enabled = cameraError == null && !isCapturing) {
+                    .clickable(
+                        interactionSource = shutterInteraction,
+                        indication = null,
+                        enabled = cameraError == null && !isCapturing
+                    ) {
                         triggerCapture()
                     }
                     .testTag("camera_shutter_button"),
                 contentAlignment = Alignment.Center
             ) {
+                if (flashAlpha > 0.01f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
+                }
                 if (isCapturing) {
                     CircularProgressIndicator(
                         color = StudioVoid,

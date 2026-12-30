@@ -139,29 +139,70 @@ data class CropQuad(
     }
 }
 
+/**
+ * Complete 9-mode professional scanner filter suite with legacy DB migration.
+ */
 enum class ScanFilter(val displayLabel: String) {
     ORIGINAL("Original"),
+    MAGIC_COLOR("Magic Color"),
     GRAYSCALE("Grayscale"),
     BLACK_AND_WHITE("B&W"),
-    ENHANCED_TEXT("Enhanced Text"),
-    COLOR_DOCUMENT("Color Doc"),
-    BACKGROUND_CLEANUP("BG Cleanup");
+    LIGHTEN("Lighten"),
+    ENHANCE("Enhance"),
+    DOCUMENT("Document"),
+    NO_SHADOW("No Shadow"),
+    COLOR_ENHANCEMENT("Color+");
 
     companion object {
         fun fromStored(name: String): ScanFilter = when (name) {
-            "BW_CRISP" -> ENHANCED_TEXT
-            "COLOR_BOOST" -> COLOR_DOCUMENT
-            else -> entries.firstOrNull { it.name == name } ?: ENHANCED_TEXT
+            "BW_CRISP" -> ENHANCE
+            "ENHANCED_TEXT" -> MAGIC_COLOR
+            "COLOR_BOOST", "COLOR_DOCUMENT" -> COLOR_ENHANCEMENT
+            "BACKGROUND_CLEANUP" -> NO_SHADOW
+            else -> entries.firstOrNull { it.name == name } ?: MAGIC_COLOR
         }
     }
+}
+
+/**
+ * 12 real manual image adjustments plus adjustable Black & White threshold.
+ */
+data class ImageAdjustments(
+    val brightness: Float = 0f,        // -1f .. +1f
+    val contrast: Float = 1f,          // 0.5f .. 2.0f
+    val saturation: Float = 1f,        // 0f .. 2.0f
+    val sharpness: Float = 0f,         // 0f .. 1f
+    val exposure: Float = 0f,          // -1f .. +1f (EV stops)
+    val highlights: Float = 0f,        // -1f .. +1f
+    val shadows: Float = 0f,           // -1f .. +1f
+    val temperature: Float = 0f,       // -1f (cool) .. +1f (warm)
+    val tint: Float = 0f,              // -1f (green) .. +1f (magenta)
+    val whiteBalance: Float = 0f,      // 0f .. 1f (auto gray-world blend)
+    val details: Float = 0f,           // 0f .. 1f (local micro-contrast)
+    val noiseReduction: Float = 0f,    // 0f .. 1f (smoothing strength)
+    val bwThreshold: Float = 0.5f      // 0.1f .. 0.9f (for B&W filter)
+) {
+    fun isNeutral(): Boolean =
+        abs(brightness) < 0.01f &&
+            abs(contrast - 1f) < 0.02f &&
+            abs(saturation - 1f) < 0.02f &&
+            sharpness < 0.02f &&
+            abs(exposure) < 0.01f &&
+            abs(highlights) < 0.01f &&
+            abs(shadows) < 0.01f &&
+            abs(temperature) < 0.01f &&
+            abs(tint) < 0.01f &&
+            whiteBalance < 0.02f &&
+            details < 0.02f &&
+            noiseReduction < 0.02f
 }
 
 enum class DocType(val label: String) {
     DOCUMENT("Document"),
     ID_CARD("ID Card"),
     BOOK("Book"),
-    PDF_IMPORT("PDF")
-    ;
+    PDF_IMPORT("PDF");
+
     companion object {
         fun fromStored(raw: String): DocType =
             entries.firstOrNull { it.name == raw } ?: DOCUMENT
@@ -186,21 +227,44 @@ enum class IdCardType(val label: String, val aspectRatio: Float = 1.586f) {
 }
 
 enum class IdCardLayout(val label: String, val description: String) {
-    SINGLE_A4("Front & Back on A4", "Both sides stacked neatly with white margins"),
+    SINGLE_A4("One A4 Page (Stacked)", "Front & back vertically stacked with crisp margins"),
+    SINGLE_A5("One A5 Page", "Compact A5 print sheet with both sides centered"),
+    HORIZONTAL("Horizontal Side-by-Side", "Front & back placed left-to-right on one page"),
+    VERTICAL_STACK("Vertical Compact", "Tightly stacked white sheet matching card width"),
     SEPARATE_PAGES("Two Separate Pages", "Front as page 1 and Back as page 2"),
-    ORIGINAL_SIZE("Original Card Size", "True card proportions with clean border"),
-    CUSTOM("Custom Spacing", "Side-by-side compact layout on white sheet")
+    CUSTOM("Custom Sheet", "Adjustable spacing, margins, scale, and card border")
 }
 
 enum class ExportFormat(val label: String, val extension: String, val mimeType: String) {
     PDF("PDF Document", "pdf", "application/pdf"),
-    JPG("JPG Images", "jpg", "image/jpeg"),
-    PNG("PNG Images", "png", "image/png"),
+    JPG("JPG Image", "jpg", "image/jpeg"),
+    PNG("PNG Image", "png", "image/png"),
+    WEBP("WEBP Image", "webp", "image/webp"),
     ZIP("ZIP Archive", "zip", "application/zip")
+}
+
+enum class ImageToolFormat(val label: String, val extension: String, val mimeType: String) {
+    JPG("JPG", "jpg", "image/jpeg"),
+    PNG("PNG", "png", "image/png"),
+    WEBP("WEBP", "webp", "image/webp"),
+    BMP("BMP", "bmp", "image/bmp")
+}
+
+enum class AudioOutputFormat(val label: String, val extension: String, val mimeType: String, val description: String) {
+    M4A("M4A (AAC)", "m4a", "audio/mp4", "High quality compressed audio"),
+    AAC("AAC (ADTS)", "aac", "audio/aac", "Compact streaming audio"),
+    WAV("WAV (PCM)", "wav", "audio/wav", "Lossless uncompressed audio")
+}
+
+enum class CompressionPreset(val label: String, val quality: Int, val maxDim: Int, val bitrateBps: Int) {
+    LOW("Low", 86, 2200, 192_000),
+    MEDIUM("Medium", 66, 1600, 128_000),
+    HIGH("High", 44, 1100, 64_000)
 }
 
 enum class PdfPageSize(val label: String, val widthPt: Int, val heightPt: Int) {
     A4("A4", 595, 842),
+    A5("A5", 420, 595),
     LETTER("Letter", 612, 792),
     ORIGINAL("Original", 0, 0),
     CUSTOM("Custom", 595, 760)
@@ -209,6 +273,12 @@ enum class PdfPageSize(val label: String, val widthPt: Int, val heightPt: Int) {
 enum class PageOrientation(val label: String) {
     PORTRAIT("Portrait"),
     LANDSCAPE("Landscape")
+}
+
+enum class PdfTextAlign(val label: String) {
+    LEFT("Left"),
+    CENTER("Center"),
+    RIGHT("Right")
 }
 
 enum class ExportResolution(val label: String, val maxDim: Int) {
@@ -220,7 +290,8 @@ enum class ExportResolution(val label: String, val maxDim: Int) {
 enum class SortOption(val label: String) {
     DATE_DESC("Newest"),
     NAME_ASC("Name A-Z"),
-    SIZE_DESC("Largest")
+    SIZE_DESC("Largest"),
+    TYPE("File Type")
 }
 
 enum class ThemePreference(val label: String) {
@@ -236,6 +307,12 @@ enum class LibraryTab(val label: String) {
     FOLDERS("Folders")
 }
 
+enum class CollageLayout(val label: String) {
+    VERTICAL("Stack Vertically"),
+    HORIZONTAL("Side by Side"),
+    GRID_2("2-Column Grid")
+}
+
 data class ExportOptions(
     val format: ExportFormat = ExportFormat.PDF,
     val pageSize: PdfPageSize = PdfPageSize.A4,
@@ -243,7 +320,21 @@ data class ExportOptions(
     val resolution: ExportResolution = ExportResolution.HIGH,
     val quality: Int = 85,
     val fileName: String = "Docify_Scan",
-    val password: String = ""
+    val password: String = "",
+    // Document layout & formatting
+    val marginPt: Float = 18f,
+    val borderEnabled: Boolean = false,
+    val pageNumbersEnabled: Boolean = false,
+    val watermarkText: String = "",
+    val headingText: String = "",
+    val noteText: String = "",
+    val fontSizePt: Float = 14f,
+    val fontBold: Boolean = false,
+    val textAlign: PdfTextAlign = PdfTextAlign.LEFT,
+    val lineSpacing: Float = 1.25f,
+    val textColorHex: Long = 0xFF102220L,
+    val customWidthPt: Int = 595,
+    val customHeightPt: Int = 760
 )
 
 data class ScanFolder(
@@ -301,11 +392,12 @@ data class PendingPageEdit(
     val imageWidth: Int,
     val imageHeight: Int,
     val quad: CropQuad,
-    val filter: ScanFilter = ScanFilter.ENHANCED_TEXT,
+    val filter: ScanFilter = ScanFilter.MAGIC_COLOR,
     val clarity: Float = 0.58f,
     val brightness: Float = 0f,
     val contrast: Float = 1.0f,
-    val sharpness: Float = 0.2f,
+    val sharpness: Float = 0.15f,
+    val adjustments: ImageAdjustments = ImageAdjustments(brightness = brightness, contrast = contrast, sharpness = sharpness),
     val rotationDegrees: Int = 0,
     val sideLabel: String = "NONE",
     val docType: DocType = DocType.DOCUMENT,
@@ -328,13 +420,19 @@ data class IdCardSession(
     val frontRawPath: String? = null,
     val frontProcessedPath: String? = null,
     val frontQuad: CropQuad = CropQuad.defaultInset(0.08f),
-    val frontFilter: ScanFilter = ScanFilter.COLOR_DOCUMENT,
+    val frontFilter: ScanFilter = ScanFilter.MAGIC_COLOR,
     val backRawPath: String? = null,
     val backProcessedPath: String? = null,
     val backQuad: CropQuad = CropQuad.defaultInset(0.08f),
-    val backFilter: ScanFilter = ScanFilter.COLOR_DOCUMENT,
+    val backFilter: ScanFilter = ScanFilter.MAGIC_COLOR,
     val layout: IdCardLayout = IdCardLayout.SINGLE_A4,
-    val marginDp: Int = 40,
+    val marginDp: Int = 36,
+    val spacingDp: Int = 24,
+    val cardScale: Float = 0.92f,
+    val showBorder: Boolean = true,
+    val exportFormat: ExportFormat = ExportFormat.PDF,
+    val customWidthPx: Int = 1240,
+    val customHeightPx: Int = 1754,
     val capturingBack: Boolean = false
 )
 
@@ -350,7 +448,7 @@ fun sanitizePdfFileName(title: String): String =
 
 fun sanitizeFileStem(title: String): String =
     title.trim()
-        .replace(Regex("\\.(pdf|jpg|jpeg|png|zip)$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\.(pdf|jpg|jpeg|png|webp|bmp|zip|wav|m4a|aac|mp3|flac|ogg)$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("[\\\\/:*?\"<>|]"), "_")
         .replace(Regex("\\s+"), "_")
         .take(60)

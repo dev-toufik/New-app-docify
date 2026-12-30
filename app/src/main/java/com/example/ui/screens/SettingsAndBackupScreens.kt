@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -56,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,6 +71,7 @@ import com.example.model.ScanDocument
 import com.example.model.ScanFilter
 import com.example.model.ThemePreference
 import com.example.model.formatByteSize
+import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TrustTeal
 import com.google.firebase.auth.FirebaseUser
 import java.text.SimpleDateFormat
@@ -91,8 +95,8 @@ fun SettingsScreen(
     var confirmClearLocal by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+        modifier = modifier.fillMaxSize().animateContentSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -110,11 +114,10 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Account & Backup")
-                Surface(
+                GlassCard(
                     onClick = onOpenBackup,
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 6.dp,
                     modifier = Modifier.fillMaxWidth().testTag("open_cloud_backup_card")
                 ) {
                     Row(
@@ -290,11 +293,10 @@ private fun SettingsCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    GlassCard(
+        shape = RoundedCornerShape(20.dp),
+        elevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().animateContentSize()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,9 +341,13 @@ fun CloudBackupScreen(
     var confirmClearCloud by remember { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             Column {
                 CenterAlignedTopAppBar(
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
                     title = { Text("Cloud Backup", fontWeight = FontWeight.SemiBold) },
                     navigationIcon = {
                         IconButton(onClick = onBack, modifier = Modifier.testTag("backup_back_button")) {
@@ -356,22 +362,21 @@ fun CloudBackupScreen(
                         }
                     }
                 )
-                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         },
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (currentUser == null) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    GlassCard(
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 7.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -397,10 +402,9 @@ fun CloudBackupScreen(
                 }
             } else {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    GlassCard(
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 7.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -478,10 +482,9 @@ fun CloudBackupScreen(
                 }
                 items(localDocuments, key = { it.id }) { doc ->
                     val checked = doc.id in selectedLocalIds
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    GlassCard(
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -525,10 +528,9 @@ fun CloudBackupScreen(
                 }
                 if (cloudDocuments.isNotEmpty()) {
                     items(cloudDocuments, key = { it.cloudDocId }) { cDoc ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                        GlassCard(
+                            shape = RoundedCornerShape(16.dp),
+                            elevation = 4.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
