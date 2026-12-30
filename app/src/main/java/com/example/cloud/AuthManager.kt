@@ -87,7 +87,14 @@ object AuthManager {
             return existing
         }
         val activity = context.findActivity() ?: return null
-        val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+        val clientId = runCatching {
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resourceId != 0) context.getString(resourceId) else null
+}.getOrNull()
         if (clientId.isNullOrBlank()) return null
 
         val manager = CredentialManager.create(activity)
@@ -127,7 +134,14 @@ object AuthManager {
     suspend fun signInWithGoogle(context: Context): Result<FirebaseUser> {
         val activity = context.findActivity()
             ?: return Result.failure(IllegalStateException("Activity unavailable for sign-in"))
-        val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+        val clientId = runCatching {
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resourceId != 0) context.getString(resourceId) else null
+}.getOrNull()
         if (clientId.isNullOrBlank()) {
             val msg = "Google Sign-In configuration missing in google-services.json"
             _state.value = _state.value.copy(isSigningIn = false, errorMessage = msg)
