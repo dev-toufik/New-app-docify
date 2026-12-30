@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +68,7 @@ import com.example.model.ExportFormat
 import com.example.model.IdCardLayout
 import com.example.model.IdCardSession
 import com.example.model.IdCardType
+import com.example.ui.components.rememberImageRequest
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassButtonStyle
 import com.example.ui.theme.GlassCard
@@ -90,8 +90,10 @@ fun IdCardSetupScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
-    val hasFront = session.frontProcessedPath != null && File(session.frontProcessedPath).exists()
-    val hasBack = session.backProcessedPath != null && File(session.backProcessedPath).exists()
+    val frontPath = session.frontProcessedPath
+    val backPath = session.backProcessedPath
+    val hasFront = remember(frontPath) { frontPath != null && File(frontPath).exists() }
+    val hasBack = remember(backPath) { backPath != null && File(backPath).exists() }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -109,7 +111,7 @@ fun IdCardSetupScreen(
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -389,9 +391,11 @@ private fun IdSideSlotCard(
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                if (imagePath != null && File(imagePath).exists()) {
+                val hasImage = remember(imagePath) { imagePath != null && File(imagePath).exists() }
+                if (hasImage && imagePath != null) {
+                    val req = rememberImageRequest(imagePath, widthDp = 96.dp, heightDp = 64.dp)
                     AsyncImage(
-                        model = File(imagePath),
+                        model = req,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -457,7 +461,8 @@ fun IdCardPreviewScreen(
 ) {
     BackHandler(onBack = onBack)
     var title by remember(session.cardType) { mutableStateOf(session.cardType.label) }
-    val hasBack = session.backProcessedPath != null && File(session.backProcessedPath).exists()
+    val backPath = session.backProcessedPath
+    val hasBack = remember(backPath) { backPath != null && File(backPath).exists() }
     val exportChoices = listOf(ExportFormat.PDF, ExportFormat.JPG, ExportFormat.PNG)
     val separateExt = if (session.exportFormat == ExportFormat.PNG) "PNG" else "JPG"
 
@@ -477,7 +482,7 @@ fun IdCardPreviewScreen(
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -623,7 +628,7 @@ fun IdCardPreviewScreen(
                     GlassCard(
                         shape = RoundedCornerShape(20.dp),
                         elevation = 5.dp,
-                        modifier = Modifier.fillMaxWidth().animateContentSize()
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -813,9 +818,11 @@ private fun IdPreviewThumb(
         modifier = modifier.aspectRatio(1.586f)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            if (path != null && File(path).exists()) {
+            val hasImage = remember(path) { path != null && File(path).exists() }
+            if (hasImage && path != null) {
+                val req = rememberImageRequest(path, widthDp = 360.dp, heightDp = 228.dp)
                 AsyncImage(
-                    model = File(path),
+                    model = req,
                     contentDescription = label,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

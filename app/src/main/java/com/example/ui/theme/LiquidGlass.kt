@@ -1,78 +1,44 @@
 package com.example.ui.theme
 
-import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * Checks Android's system Animator Duration Scale so reduced-motion accessibility
@@ -113,49 +79,49 @@ data class LiquidGlassPalette(
     val orbTertiary: Color
 )
 
+// Clean, flat, zero-neon Material 3 surface palettes
 val LightLiquidGlass = LiquidGlassPalette(
     isDark = false,
-    fillTop = Color(0xD8FFFFFF),
-    fillBottom = Color(0xB8F0F8F6),
-    strongTop = Color(0xEBFFFFFF),
-    strongBottom = Color(0xD1E7F3F0),
-    rimHighlight = Color(0xF5FFFFFF),
-    rimShadow = Color(0x380D7C72),
-    shadowTint = Color(0x220A5D55),
-    specularArc = Color(0x88FFFFFF),
-    lensTop = Color(0xE8D8F3EE),
-    lensBottom = Color(0xCCE8F7F4),
-    lensBorder = Color(0x99FFFFFF),
-    backdropBase = Color(0xFFF3F8F7),
-    orbPrimary = Color(0x472DD4BF),   // Soft aqua-teal glow
-    orbSecondary = Color(0x4010B981), // Fresh emerald mist
-    orbTertiary = Color(0x3667E8F9)   // Subtle sky-cyan refraction
+    fillTop = SurfaceWhite,
+    fillBottom = SurfaceWhite,
+    strongTop = SurfaceWhite,
+    strongBottom = SurfaceWhite,
+    rimHighlight = BorderLight,
+    rimShadow = BorderLight,
+    shadowTint = Color(0x0F0F172A),
+    specularArc = Color.Transparent,
+    lensTop = DocifyBlueSoft,
+    lensBottom = DocifyBlueSoft,
+    lensBorder = Color.Transparent,
+    backdropBase = CanvasLight,
+    orbPrimary = Color.Transparent,
+    orbSecondary = Color.Transparent,
+    orbTertiary = Color.Transparent
 )
 
 val DarkLiquidGlass = LiquidGlassPalette(
     isDark = true,
-    fillTop = Color(0xC7182825),
-    fillBottom = Color(0xB3101C1A),
-    strongTop = Color(0xE81C2E2B),
-    strongBottom = Color(0xD9111E1C),
-    rimHighlight = Color(0x47FFFFFF),
-    rimShadow = Color(0x2E4FD1C5),
-    shadowTint = Color(0x66000000),
-    specularArc = Color(0x2EFFFFFF),
-    lensTop = Color(0x5C4FD1C5),
-    lensBottom = Color(0x360F9D7A),
-    lensBorder = Color(0x52FFFFFF),
-    backdropBase = Color(0xFF0A1110),
-    orbPrimary = Color(0x300D9488),   // Deep luminous teal aurora
-    orbSecondary = Color(0x26059669), // Rich emerald depth
-    orbTertiary = Color(0x2006B6D4)   // Subtle cool cyan glow
+    fillTop = SurfaceDark,
+    fillBottom = SurfaceDark,
+    strongTop = SurfaceDark,
+    strongBottom = SurfaceDark,
+    rimHighlight = BorderDark,
+    rimShadow = BorderDark,
+    shadowTint = Color(0x33000000),
+    specularArc = Color.Transparent,
+    lensTop = BlueContainerDark,
+    lensBottom = BlueContainerDark,
+    lensBorder = Color.Transparent,
+    backdropBase = CanvasDark,
+    orbPrimary = Color.Transparent,
+    orbSecondary = Color.Transparent,
+    orbTertiary = Color.Transparent
 )
 
 val LocalLiquidGlass = staticCompositionLocalOf { LightLiquidGlass }
 
 /**
- * Ambient atmospheric Liquid Glass backdrop using cached radial gradients.
- * Zero continuous per-frame redraws for silky 60/120fps scrolling on all Android devices.
+ * Clean flat Material 3 app backdrop with zero gradient orbs or GPU overdraw.
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -163,138 +129,77 @@ fun LiquidGlassBackdrop(
     animate: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val glass = LocalLiquidGlass.current
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(glass.backdropBase)
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val orb1Center = Offset(w * 0.16f, h * 0.10f)
-                val orb2Center = Offset(w * 0.88f, h * 0.26f)
-                val orb3Center = Offset(w * 0.34f, h * 0.84f)
-                val b1 = Brush.radialGradient(
-                    colors = listOf(glass.orbPrimary, Color.Transparent),
-                    center = orb1Center,
-                    radius = w * 0.85f
-                )
-                val b2 = Brush.radialGradient(
-                    colors = listOf(glass.orbSecondary, Color.Transparent),
-                    center = orb2Center,
-                    radius = w * 0.78f
-                )
-                val b3 = Brush.radialGradient(
-                    colors = listOf(glass.orbTertiary, Color.Transparent),
-                    center = orb3Center,
-                    radius = w * 0.88f
-                )
-                onDrawBehind {
-                    drawCircle(brush = b1, radius = w * 0.85f, center = orb1Center)
-                    drawCircle(brush = b2, radius = w * 0.78f, center = orb2Center)
-                    drawCircle(brush = b3, radius = w * 0.88f, center = orb3Center)
-                }
-            }
-    ) {
-        content()
-    }
+            .background(MaterialTheme.colorScheme.background),
+        content = content
+    )
 }
 
 /**
- * Optical Liquid Glass surface modifier with memoized translucent vertical fill,
- * diagonal specular hairline rim, and lightweight tinted elevation shadow.
+ * Lightweight flat Material 3 card surface with crisp 1.dp hairline border.
+ * Eliminates expensive shadows, clip layers, and gradient brush allocations.
  */
 @Composable
 fun Modifier.liquidGlass(
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     strong: Boolean = false,
-    elevation: Dp = 4.dp
+    elevation: Dp = 0.dp
 ): Modifier {
-    val glass = LocalLiquidGlass.current
-    val fillBrush = remember(glass, strong) {
-        Brush.verticalGradient(
-            colors = if (strong) listOf(glass.strongTop, glass.strongBottom)
-            else listOf(glass.fillTop, glass.fillBottom)
-        )
-    }
-    val rimBrush = remember(glass) {
-        Brush.linearGradient(
-            colors = listOf(
-                glass.rimHighlight,
-                glass.rimHighlight.copy(alpha = if (glass.isDark) 0.14f else 0.45f),
-                glass.rimShadow
-            )
-        )
-    }
+    val bg = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outline
     return this
-        .shadow(
-            elevation = elevation.coerceAtMost(8.dp),
-            shape = shape,
-            clip = false,
-            ambientColor = glass.shadowTint,
-            spotColor = glass.shadowTint
-        )
         .clip(shape)
-        .background(brush = fillBrush, shape = shape)
-        .border(width = 1.dp, brush = rimBrush, shape = shape)
+        .background(color = bg, shape = shape)
+        .border(width = 1.dp, color = borderColor, shape = shape)
 }
 
 /**
- * Tactile spring press scale feedback inspired by iOS Liquid Glass controls.
+ * Lightweight no-op press modifier to avoid per-item spring animation allocations
+ * while preserving snappy native Material ripples.
  */
 @Composable
 fun Modifier.glassPressScale(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.965f
-): Modifier {
-    val reducedMotion = rememberReducedMotion()
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "glass_press_scale"
-    )
-    return this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
+    pressedScale: Float = 0.98f
+): Modifier = this
 
 /**
- * Reusable Liquid Glass Card with optional press bounce, ripple, and specular sheen.
+ * Clean Material 3 card with crisp border, zero neon glow, and fast rendering.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     strong: Boolean = false,
-    elevation: Dp = 5.dp,
+    elevation: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val baseModifier = if (onClick != null) {
-        modifier
-            .glassPressScale(interactionSource)
-            .liquidGlass(shape = shape, strong = strong, elevation = elevation)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                onClick = onClick
-            )
-    } else {
-        modifier.liquidGlass(shape = shape, strong = strong, elevation = elevation)
-    }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outline
+    val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
+
+    val baseModifier = modifier
+        .clip(shape)
+        .background(surfaceColor, shape)
+        .border(1.dp, borderColor, shape)
+        .then(
+            if (onClick != null && interactionSource != null) {
+                Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    onClick = onClick
+                )
+            } else Modifier
+        )
 
     Box(modifier = baseModifier, content = content)
 }
 
 /**
- * Subtle dark translucent glass capsule used inside camera/crop/enhance studios.
+ * Clean dark slate control pill used inside camera, crop, and enhance screens.
  */
 @Composable
 fun StudioGlassPill(
@@ -303,23 +208,15 @@ fun StudioGlassPill(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val rim = Brush.linearGradient(
-        listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))
-    )
     val base = modifier
-        .then(if (onClick != null) Modifier.glassPressScale(interactionSource, 0.94f) else Modifier)
         .clip(shape)
-        .background(
-            Brush.verticalGradient(listOf(Color(0xB8182624), Color(0x990D1615))),
-            shape
-        )
-        .border(0.9.dp, rim, shape)
+        .background(StudioGlass, shape)
+        .border(0.75.dp, StudioBorder, shape)
         .then(
             if (onClick != null) {
                 Modifier.clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(color = Color.White.copy(alpha = 0.25f)),
+                    indication = ripple(color = Color.White.copy(alpha = 0.22f)),
+                    interactionSource = remember { MutableInteractionSource() },
                     onClick = onClick
                 )
             } else Modifier
@@ -336,113 +233,55 @@ data class GlassNavItem(
 )
 
 /**
- * Floating iOS-inspired Liquid Glass bottom navigation capsule with a smooth
- * spring-animated sliding glass lens indicator and proper navigationBars safe insets.
+ * Clean, fast, native Material 3 bottom NavigationBar with proper system bar insets.
+ * Zero BoxWithConstraints subcomposition or floating blur overhead.
  */
 @Composable
 fun FloatingLiquidNavBar(
     items: List<GlassNavItem>,
     modifier: Modifier = Modifier
 ) {
-    val glass = LocalLiquidGlass.current
-    val reducedMotion = rememberReducedMotion()
-    val selectedIndex = items.indexOfFirst { it.selected }.coerceAtLeast(0)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BoxWithConstraints(
+    Column(modifier = modifier) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(33.dp),
-                    strong = true,
-                    elevation = 14.dp
-                )
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .fillMaxSize(0f)
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
         ) {
-            val itemWidth = maxWidth / items.size.coerceAtLeast(1)
-            val lensOffset by animateDpAsState(
-                targetValue = itemWidth * selectedIndex,
-                animationSpec = if (reducedMotion) tween(0)
-                else spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
-                label = "nav_lens_offset"
-            )
-
-            // Sliding translucent glass lens behind active tab
-            Box(
-                modifier = Modifier
-                    .offset(x = lensOffset)
-                    .width(itemWidth)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(
-                        Brush.verticalGradient(listOf(glass.lensTop, glass.lensBottom))
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(glass.lensBorder, glass.lensBorder.copy(alpha = 0.15f))
-                        ),
-                        shape = RoundedCornerShape(27.dp)
-                    )
-            )
-
-            Row(modifier = Modifier.fillMaxSize()) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
+            ) {
                 items.forEach { item ->
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (item.selected && !reducedMotion) 1.12f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "nav_icon_scale"
+                    NavigationBarItem(
+                        selected = item.selected,
+                        onClick = item.onClick,
+                        icon = {
+                            Icon(
+                                imageVector = if (item.selected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = item.label,
+                                fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
-                    val contentColor = if (item.selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(27.dp))
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                onClick = item.onClick
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (item.selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = contentColor,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = contentColor,
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
@@ -450,8 +289,7 @@ fun FloatingLiquidNavBar(
 }
 
 /**
- * Luminous emerald-teal Liquid Glass Floating Action Button with specular top reflection
- * and tactile spring press scale.
+ * Clean Material 3 Floating Action Button in professional blue with crisp white icon.
  */
 @Composable
 fun LiquidGlassFab(
@@ -460,67 +298,27 @@ fun LiquidGlassFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-
-    Box(
-        modifier = modifier
-            .size(62.dp)
-            .glassPressScale(interactionSource, pressedScale = 0.91f)
-            .shadow(
-                elevation = 10.dp,
-                shape = CircleShape,
-                ambientColor = BrandButtonMid.copy(alpha = 0.45f),
-                spotColor = BrandButtonMid.copy(alpha = 0.45f)
-            )
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        BrandButtonStart,
-                        BrandButtonMid,
-                        BrandButtonEnd
-                    )
-                )
-            )
-            .border(
-                width = 1.25.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.68f), Color.White.copy(alpha = 0.14f))
-                ),
-                shape = CircleShape
-            )
-            .drawBehind {
-                // Soft inner specular arc highlight at top
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.36f), Color.Transparent),
-                        center = Offset(size.width * 0.34f, size.height * 0.22f),
-                        radius = size.width * 0.55f
-                    ),
-                    radius = size.width * 0.55f,
-                    center = Offset(size.width * 0.34f, size.height * 0.22f)
-                )
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White.copy(alpha = 0.32f)),
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+    FloatingActionButton(
+        onClick = onClick,
+        containerColor = BrandButtonMid,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(16.dp),
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 3.dp,
+            pressedElevation = 6.dp
+        ),
+        modifier = modifier.size(56.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(27.dp)
+            modifier = Modifier.size(24.dp)
         )
     }
 }
 
 /**
- * Translucent Liquid Glass processing HUD overlay with smooth spring entrance.
+ * Lightweight flat processing HUD overlay with zero animations or blur overhead.
  */
 @Composable
 fun LiquidProcessingOverlay(
@@ -528,79 +326,51 @@ fun LiquidProcessingOverlay(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.8f)),
-        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.95f),
+    if (!visible) return
+    Box(
         modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f)),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.28f else 0.38f)),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shadowElevation = 4.dp
         ) {
-            Box(
-                modifier = Modifier
-                    .liquidGlass(shape = RoundedCornerShape(24.dp), strong = true, elevation = 18.dp)
-                    .padding(horizontal = 28.dp, vertical = 22.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(30.dp)
-                    )
-                    Text(
-                        text = label.ifEmpty { "Processing..." },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(30.dp)
+                )
+                Text(
+                    text = label.ifEmpty { "Processing..." },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
 }
 
 /**
- * Lightweight animated shimmer skeleton block for smooth loading states.
+ * Static lightweight placeholder block (zero infinite animation overhead).
  */
 @Composable
 fun GlassShimmerBox(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(14.dp)
+    shape: Shape = RoundedCornerShape(12.dp)
 ) {
-    val glass = LocalLiquidGlass.current
-    val reducedMotion = rememberReducedMotion()
-    val shift = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "glass_shimmer")
-        val v by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1250, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "shimmer_shift"
-        )
-        v
-    } else 0.5f
-
-    val base = if (glass.isDark) Color(0x33283D3A) else Color(0x66DCE9E6)
-    val glow = if (glass.isDark) Color(0x554FD1C5) else Color(0xBBFFFFFF)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(base, glow, base),
-                    start = Offset(shift * 600f - 250f, 0f),
-                    end = Offset(shift * 600f + 120f, 180f)
-                )
-            )
+            .background(MaterialTheme.colorScheme.surfaceVariant)
     )
 }

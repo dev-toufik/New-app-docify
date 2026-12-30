@@ -198,7 +198,7 @@ fun SignatureScreen(
                                     .padding(10.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color.White)
-                                    .border(1.dp, Color(0xFFD0DFDC), RoundedCornerShape(16.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                                     .pointerInput(inkColorInt, strokeRatio) {
                                         detectDragGestures(
                                             onDragStart = { offset ->
@@ -399,7 +399,7 @@ fun SignatureScreen(
                                             .background(Color.White)
                                             .border(
                                                 1.dp,
-                                                if (isSel) MaterialTheme.colorScheme.primary else Color(0xFFD0DFDC),
+                                                if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                                 RoundedCornerShape(10.dp)
                                             ),
                                         contentAlignment = Alignment.Center

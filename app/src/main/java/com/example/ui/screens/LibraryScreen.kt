@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.rounded.Close
@@ -89,6 +91,7 @@ fun LibraryScreen(
     onDeleteFolder: (Long) -> Unit,
     onBulkDelete: (List<Long>) -> Unit = {},
     onBulkMerge: (List<Long>) -> Unit = {},
+    onExportDocument: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
@@ -249,8 +252,8 @@ fun LibraryScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize().animateContentSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (activeTab == LibraryTab.FOLDERS) {
@@ -333,7 +336,10 @@ fun LibraryScreen(
                     }
                 }
             } else if (isGridView && !selectionMode) {
-                items(displayedDocs.chunked(2)) { pair ->
+                items(
+                    items = displayedDocs.chunked(2),
+                    key = { pair -> "lib_grid_${pair.joinToString("_") { it.id.toString() }}" }
+                ) { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { doc ->
                             DocumentGridCard(
@@ -347,86 +353,79 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                item {
-                    GlassCard(
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            displayedDocs.forEachIndexed { idx, doc ->
-                                var menuOpen by remember(doc.id) { mutableStateOf(false) }
-                                val isSelected = doc.id in selectedIds
-                                DocumentListRow(
-                                    doc = doc,
-                                    onClick = {
-                                        if (selectionMode) {
-                                            if (isSelected) selectedIds.remove(doc.id) else selectedIds.add(doc.id)
-                                        } else onOpenDocument(doc.id)
-                                    },
-                                    onToggleFavorite = { onToggleFavorite(doc) },
-                                    flatInsideCard = true,
-                                    trailingContent = {
-                                        if (selectionMode) {
-                                            Checkbox(
-                                                checked = isSelected,
-                                                onCheckedChange = { if (it) selectedIds.add(doc.id) else selectedIds.remove(doc.id) }
-                                            )
-                                        } else IconButton(onClick = { menuOpen = true }) {
-                                            Icon(
-                                                Icons.Outlined.MoreVert,
-                                                contentDescription = "Document actions",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Rename") },
-                                                    leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        docToRename = doc
-                                                        renameText = doc.title
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Move to Folder") },
-                                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        docToMove = doc
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Duplicate") },
-                                                    leadingIcon = { Icon(Icons.Outlined.FileCopy, null) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        onDuplicateDocument(doc)
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        docToDelete = doc
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
+                itemsIndexed(
+                    items = displayedDocs,
+                    key = { _, doc -> "lib_doc_${doc.id}" }
+                ) { _, doc ->
+                    var menuOpen by remember(doc.id) { mutableStateOf(false) }
+                    val isSelected = doc.id in selectedIds
+                    DocumentListRow(
+                        doc = doc,
+                        onClick = {
+                            if (selectionMode) {
+                                if (isSelected) selectedIds.remove(doc.id) else selectedIds.add(doc.id)
+                            } else onOpenDocument(doc.id)
+                        },
+                        onToggleFavorite = { onToggleFavorite(doc) },
+                        trailingContent = {
+                            if (selectionMode) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { if (it) selectedIds.add(doc.id) else selectedIds.remove(doc.id) }
                                 )
-                                if (idx < documents.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 74.dp),
-                                        thickness = 0.75.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant
+                            } else IconButton(onClick = { menuOpen = true }) {
+                                Icon(
+                                    Icons.Outlined.MoreVert,
+                                    contentDescription = "Document actions",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Rename") },
+                                        leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            docToRename = doc
+                                            renameText = doc.title
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Share / Export") },
+                                        leadingIcon = { Icon(Icons.Outlined.IosShare, null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onExportDocument(doc.id)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Move to Folder") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            docToMove = doc
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Duplicate") },
+                                        leadingIcon = { Icon(Icons.Outlined.FileCopy, null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onDuplicateDocument(doc)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuOpen = false
+                                            docToDelete = doc
+                                        }
                                     )
                                 }
                             }
                         }
-                    }
+                    )
                 }
             }
         }

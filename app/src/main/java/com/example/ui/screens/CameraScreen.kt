@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.GridOff
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
@@ -113,11 +114,12 @@ import com.example.imaging.EdgeDetector
 import com.example.model.CropQuad
 import com.example.model.NormPoint
 import com.example.model.ScanMode
-import com.example.ui.theme.ScannerVermilionLight
+import com.example.ui.components.rememberImageRequest
+import com.example.ui.theme.BrandButtonMid
+import com.example.ui.theme.ScannerAccentLight
 import com.example.ui.theme.StudioGlass
 import com.example.ui.theme.StudioGlassPill
 import com.example.ui.theme.StudioVoid
-import com.example.ui.theme.glassPressScale
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -216,7 +218,9 @@ private fun CameraCaptureView(
     val displayRotation = view.display?.rotation ?: Surface.ROTATION_0
 
     var flashEnabled by remember { mutableStateOf(false) }
-    var hasFlash by remember { mutableStateOf(true) }
+    var hasFlash by remember { mutableStateOf(false) }
+    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var canSwitchCamera by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(true) }
     var autoCapture by remember { mutableStateOf(autoCaptureDefault && scanMode != ScanMode.ID_CARD) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
@@ -369,7 +373,7 @@ private fun CameraCaptureView(
         )
     }
 
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, lensFacing) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             if (disposedRef.get()) return@addListener
@@ -448,16 +452,28 @@ private fun CameraCaptureView(
                         }
                     }
 
+                val hasBack = runCatching { provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false)
+                val hasFront = runCatching { provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false)
+                canSwitchCamera = hasBack && hasFront
+                val selector = CameraSelector.Builder()
+                    .requireLensFacing(
+                        if (lensFacing == CameraSelector.LENS_FACING_FRONT && hasFront) CameraSelector.LENS_FACING_FRONT
+                        else if (hasBack) CameraSelector.LENS_FACING_BACK
+                        else CameraSelector.LENS_FACING_FRONT
+                    )
+                    .build()
+
                 provider.unbindAll()
                 val boundCamera = provider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    selector,
                     preview,
                     imageCapture,
                     analyzer
                 )
                 cameraRef = boundCamera
                 hasFlash = boundCamera.cameraInfo.hasFlashUnit()
+                if (!hasFlash && flashEnabled) flashEnabled = false
                 boundCamera.cameraInfo.zoomState.value?.let { zs ->
                     minZoomRatio = zs.minZoomRatio
                     maxZoomRatio = zs.maxZoomRatio.coerceAtMost(6f)
@@ -586,13 +602,13 @@ private fun CameraCaptureView(
                     else -> stringResource(R.string.camera_align_hint)
                 }
                 Surface(
-                    color = if (detected) ScannerVermilionLight.copy(alpha = 0.92f) else StudioGlass,
+                    color = if (detected) BrandButtonMid else StudioGlass,
                     shape = RoundedCornerShape(100.dp)
                 ) {
                     Text(
                         text = modeText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (detected) StudioVoid else Color.White,
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
@@ -607,7 +623,7 @@ private fun CameraCaptureView(
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
                             contentDescription = "Toggle auto capture",
-                            tint = if (autoCapture) ScannerVermilionLight else Color.White.copy(alpha = 0.55f),
+                            tint = if (autoCapture) ScannerAccentLight else Color.White.copy(alpha = 0.55f),
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -634,7 +650,7 @@ private fun CameraCaptureView(
                             Icon(
                                 imageVector = if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
                                 contentDescription = stringResource(R.string.cd_flash),
-                                tint = if (flashEnabled) ScannerVermilionLight else Color.White,
+                                tint = if (flashEnabled) ScannerAccentLight else Color.White,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -656,7 +672,7 @@ private fun CameraCaptureView(
                     Surface(
                         onClick = { zoomRatio = ratio },
                         shape = RoundedCornerShape(999.dp),
-                        color = if (active) ScannerVermilionLight else StudioGlass
+                        color = if (active) BrandButtonMid else StudioGlass
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -665,7 +681,7 @@ private fun CameraCaptureView(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (active) StudioVoid else Color.White
+                                color = Color.White
                             )
                         }
                     }
@@ -702,23 +718,18 @@ private fun CameraCaptureView(
                 }
             }
 
-            // Shutter button with spring press bounce
+            // Shutter button (clean solid white with crisp ring)
             val shutterInteraction = remember { MutableInteractionSource() }
             val flashAlpha by animateFloatAsState(
                 targetValue = if (isCapturing) 0.42f else 0f,
-                animationSpec = tween(140),
+                animationSpec = tween(120),
                 label = "shutter_flash"
             )
             Box(
                 modifier = Modifier
-                    .size(78.dp)
-                    .glassPressScale(shutterInteraction, pressedScale = 0.89f)
+                    .size(76.dp)
                     .clip(CircleShape)
-                    .border(
-                        3.5.dp,
-                        Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.65f))),
-                        CircleShape
-                    )
+                    .border(3.dp, Color.White.copy(alpha = 0.9f), CircleShape)
                     .padding(6.dp)
                     .clip(CircleShape)
                     .background(if (cameraError != null || isCapturing) Color.Gray else Color.White)
@@ -744,19 +755,43 @@ private fun CameraCaptureView(
                 }
             }
 
-            // Active page stack thumbnail button
-            if (existingPageCount > 0) {
+            // Right slot: Camera switch when supported, or page stack thumbnail
+            if (canSwitchCamera && existingPageCount == 0) {
+                StudioGlassPill(
+                    shape = CircleShape,
+                    onClick = {
+                        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                            CameraSelector.LENS_FACING_FRONT
+                        } else {
+                            CameraSelector.LENS_FACING_BACK
+                        }
+                    },
+                    modifier = Modifier
+                        .size(54.dp)
+                        .testTag("camera_switch_button")
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Cameraswitch,
+                            contentDescription = "Switch camera",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            } else if (existingPageCount > 0) {
+                val stackReq = rememberImageRequest(lastPageThumbnailPath, 54.dp, 54.dp)
                 Box(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .border(1.5.dp, ScannerVermilionLight, RoundedCornerShape(12.dp))
+                        .border(1.5.dp, ScannerAccentLight, RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenDocumentPages)
                         .testTag("camera_pages_thumbnail")
                 ) {
-                    if (lastPageThumbnailPath != null) {
+                    if (stackReq != null) {
                         AsyncImage(
-                            model = File(lastPageThumbnailPath),
+                            model = stackReq,
                             contentDescription = "$existingPageCount pages scanned",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -773,7 +808,7 @@ private fun CameraCaptureView(
                             .align(Alignment.BottomEnd)
                             .padding(3.dp)
                             .clip(CircleShape)
-                            .background(ScannerVermilionLight)
+                            .background(BrandButtonMid)
                             .padding(horizontal = 6.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -893,7 +928,7 @@ private fun LiveScannerOverlay(
 
         if (scanMode == ScanMode.BOOK) {
             drawLine(
-                color = ScannerVermilionLight.copy(alpha = 0.9f),
+                color = ScannerAccentLight.copy(alpha = 0.9f),
                 start = Offset(w * 0.5f, h * 0.12f),
                 end = Offset(w * 0.5f, h * 0.84f),
                 strokeWidth = 2.5.dp.toPx(),
@@ -905,7 +940,7 @@ private fun LiveScannerOverlay(
             val left = (w - cardW) * 0.5f
             val top = (h - cardH) * 0.45f
             drawRoundRect(
-                color = ScannerVermilionLight,
+                color = ScannerAccentLight,
                 topLeft = Offset(left, top),
                 size = ComposeSize(cardW, cardH),
                 cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
@@ -926,16 +961,16 @@ private fun LiveScannerOverlay(
                 lineTo(bl.x, bl.y)
                 close()
             }
-            drawPath(path, color = ScannerVermilionLight.copy(alpha = 0.18f))
+            drawPath(path, color = ScannerAccentLight.copy(alpha = 0.16f))
             drawPath(
                 path,
-                color = ScannerVermilionLight,
-                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                color = ScannerAccentLight,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             listOf(tl, tr, br, bl).forEach { corner ->
                 drawCircle(color = Color.White, radius = 6.dp.toPx(), center = corner)
                 drawCircle(
-                    color = ScannerVermilionLight,
+                    color = ScannerAccentLight,
                     radius = 6.dp.toPx(),
                     center = corner,
                     style = Stroke(width = 2.dp.toPx())
@@ -946,19 +981,15 @@ private fun LiveScannerOverlay(
             val padX = w * 0.11f
             val padY = h * 0.18f
             val len = 28.dp.toPx()
-            val bracketColor = Color.White.copy(alpha = 0.55f)
+            val bracketColor = Color.White.copy(alpha = 0.6f)
             val sw = 2.5.dp.toPx()
 
-            // Top-left
             drawLine(bracketColor, Offset(padX, padY), Offset(padX + len, padY), sw, StrokeCap.Round)
             drawLine(bracketColor, Offset(padX, padY), Offset(padX, padY + len), sw, StrokeCap.Round)
-            // Top-right
             drawLine(bracketColor, Offset(w - padX, padY), Offset(w - padX - len, padY), sw, StrokeCap.Round)
             drawLine(bracketColor, Offset(w - padX, padY), Offset(w - padX, padY + len), sw, StrokeCap.Round)
-            // Bottom-left
             drawLine(bracketColor, Offset(padX, h - padY), Offset(padX + len, h - padY), sw, StrokeCap.Round)
             drawLine(bracketColor, Offset(padX, h - padY), Offset(padX, h - padY - len), sw, StrokeCap.Round)
-            // Bottom-right
             drawLine(bracketColor, Offset(w - padX, h - padY), Offset(w - padX - len, h - padY), sw, StrokeCap.Round)
             drawLine(bracketColor, Offset(w - padX, h - padY), Offset(w - padX, h - padY - len), sw, StrokeCap.Round)
         }
@@ -966,7 +997,7 @@ private fun LiveScannerOverlay(
         // Tap-to-focus metering ring feedback
         focusPoint?.let { fp ->
             drawCircle(
-                color = ScannerVermilionLight,
+                color = ScannerAccentLight,
                 radius = 28.dp.toPx(),
                 center = fp,
                 style = Stroke(width = 2.dp.toPx())
@@ -1017,7 +1048,7 @@ private fun CameraPermissionFallback(
                 Icon(
                     imageVector = Icons.Filled.CameraAlt,
                     contentDescription = null,
-                    tint = ScannerVermilionLight,
+                    tint = ScannerAccentLight,
                     modifier = Modifier.size(36.dp)
                 )
             }

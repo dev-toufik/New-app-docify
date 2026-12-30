@@ -72,8 +72,8 @@ import com.example.ui.theme.LocalLiquidGlass
 import java.util.Locale
 
 private val textSwatches = listOf(
-    0xFF102220L,
-    0xFF0D7C72L,
+    0xFF0F172AL,
+    0xFF2563EBL,
     0xFF1E3A8AL,
     0xFF991B1BL,
     0xFF475569L
@@ -217,7 +217,7 @@ fun ExportSheet(
                                 .background(Color.White)
                                 .border(
                                     width = if (options.borderEnabled) 2.dp else 1.dp,
-                                    color = if (options.borderEnabled) Color(0xFF0D7C72) else Color(0xFFCBD5D3),
+                                    color = if (options.borderEnabled) Color(0xFF2563EB) else Color(0xFFCBD5E1),
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .padding((options.marginPt / 4f).coerceIn(3f, 16f).dp)
@@ -245,7 +245,7 @@ fun ExportSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f)
-                                        .background(Color(0xFFE7EFED), RoundedCornerShape(3.dp))
+                                        .background(Color(0xFFF1F5F9), RoundedCornerShape(3.dp))
                                 )
                                 if (options.noteText.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(3.dp))
@@ -271,7 +271,7 @@ fun ExportSheet(
                             if (options.watermarkText.isNotBlank()) {
                                 Text(
                                     text = options.watermarkText,
-                                    color = Color(0xFF0D7C72).copy(alpha = 0.28f),
+                                    color = Color(0xFF2563EB).copy(alpha = 0.25f),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
                                     maxLines = 1,

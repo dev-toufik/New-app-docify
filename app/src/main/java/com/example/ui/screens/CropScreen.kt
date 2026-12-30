@@ -426,18 +426,16 @@ fun CropScreen(
             }
         }
 
-        // Bottom frosted glass tool deck
+        // Bottom clean slate tool deck
         Surface(
-            color = Color.Transparent,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = Color(0xFF1E293B),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xD9192826), Color(0xEC0E1817))))
                 .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    width = 0.75.dp,
+                    color = Color(0xFF334155),
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 )
         ) {
             Column(

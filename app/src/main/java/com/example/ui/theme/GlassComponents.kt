@@ -1,14 +1,6 @@
 package com.example.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +16,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
@@ -55,12 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +66,10 @@ enum class GlassButtonStyle {
 }
 
 /**
- * Reusable Liquid Glass button with spring press scale, specular rim, and accessible 48.dp touch target.
+ * Clean, fast Material 3 button with crisp contrast in both Light and Dark Mode.
+ * - PRIMARY: Solid professional blue (#2563EB) with white text.
+ * - SECONDARY: Surface background with 1.dp subtle border.
+ * - DESTRUCTIVE: Solid error red with white text.
  */
 @Composable
 fun GlassButton(
@@ -87,63 +79,36 @@ fun GlassButton(
     icon: ImageVector? = null,
     style: GlassButtonStyle = GlassButtonStyle.PRIMARY,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
 ) {
-    val glass = LocalLiquidGlass.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val shape = RoundedCornerShape(16.dp)
-
-    val bgBrush = remember(style, enabled, glass) {
-        when (style) {
-            GlassButtonStyle.PRIMARY -> Brush.linearGradient(
-                listOf(
-                    BrandButtonStart.copy(alpha = if (enabled) 1f else 0.45f),
-                    BrandButtonMid.copy(alpha = if (enabled) 1f else 0.45f),
-                    BrandButtonEnd.copy(alpha = if (enabled) 1f else 0.45f)
-                )
-            )
-            GlassButtonStyle.SECONDARY -> Brush.verticalGradient(
-                listOf(
-                    glass.strongTop.copy(alpha = if (enabled) 0.96f else 0.5f),
-                    glass.strongBottom.copy(alpha = if (enabled) 0.9f else 0.45f)
-                )
-            )
-            GlassButtonStyle.DESTRUCTIVE -> Brush.linearGradient(
-                listOf(
-                    DangerCrimson.copy(alpha = if (enabled) 0.96f else 0.45f),
-                    DestructiveButtonEnd.copy(alpha = if (enabled) 0.96f else 0.45f)
-                )
-            )
-        }
+    val shape = RoundedCornerShape(12.dp)
+    val bgColor = when (style) {
+        GlassButtonStyle.PRIMARY -> BrandButtonMid.copy(alpha = if (enabled) 1f else 0.45f)
+        GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.surface
+        GlassButtonStyle.DESTRUCTIVE -> DangerCrimson.copy(alpha = if (enabled) 1f else 0.45f)
     }
-    val rimColor = when (style) {
-        GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.White.copy(alpha = 0.42f)
-        GlassButtonStyle.SECONDARY -> glass.rimHighlight
+    val borderColor = when (style) {
+        GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.Transparent
+        GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.outline
     }
     val textColor = when (style) {
         GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.White
-        GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface
+        GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f)
     }
 
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .glassPressScale(interactionSource, pressedScale = 0.96f)
-            .shadow(
-                elevation = if (style == GlassButtonStyle.PRIMARY && enabled) 10.dp else 4.dp,
-                shape = shape,
-                ambientColor = if (style == GlassButtonStyle.PRIMARY) primary.copy(alpha = 0.4f) else glass.shadowTint,
-                spotColor = if (style == GlassButtonStyle.PRIMARY) primary.copy(alpha = 0.4f) else glass.shadowTint
-            )
             .clip(shape)
-            .background(bgBrush, shape)
-            .border(1.dp, rimColor, shape)
+            .background(bgColor, shape)
+            .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .clickable(
                 enabled = enabled,
-                interactionSource = interactionSource,
-                indication = ripple(color = if (style == GlassButtonStyle.SECONDARY) primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.25f)),
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(
+                    color = if (style == GlassButtonStyle.SECONDARY) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    else Color.White.copy(alpha = 0.24f)
+                ),
                 onClick = onClick
             )
             .padding(contentPadding),
@@ -154,7 +119,7 @@ fun GlassButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = textColor.copy(alpha = if (enabled) 1f else 0.6f),
+                tint = textColor,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -163,7 +128,7 @@ fun GlassButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = textColor.copy(alpha = if (enabled) 1f else 0.6f),
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -171,7 +136,7 @@ fun GlassButton(
 }
 
 /**
- * Circular Liquid Glass icon button preserving full 48.dp minimum touch target.
+ * Clean circular icon button preserving full 48.dp minimum touch target.
  */
 @Composable
 fun GlassIconButton(
@@ -182,19 +147,17 @@ fun GlassIconButton(
     tint: Color = MaterialTheme.colorScheme.onSurface,
     active: Boolean = false
 ) {
-    val glass = LocalLiquidGlass.current
     val primary = MaterialTheme.colorScheme.primary
-    val interactionSource = remember { MutableInteractionSource() }
-    val bgColor = if (active) primary.copy(alpha = if (glass.isDark) 0.34f else 0.16f) else glass.fillTop
+    val bgColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val borderColor = if (active) primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline
 
     Box(
         modifier = modifier
             .size(48.dp)
-            .glassPressScale(interactionSource, 0.92f)
             .clip(CircleShape)
             .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = false, radius = 24.dp, color = primary.copy(alpha = 0.22f)),
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 24.dp),
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -204,11 +167,7 @@ fun GlassIconButton(
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(bgColor, CircleShape)
-                .border(
-                    1.dp,
-                    if (active) primary.copy(alpha = 0.55f) else glass.rimHighlight,
-                    CircleShape
-                ),
+                .border(1.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -222,7 +181,7 @@ fun GlassIconButton(
 }
 
 /**
- * Floating translucent Liquid Glass top bar with back navigation, title/subtitle, and actions.
+ * Clean Material 3 top bar with crisp border, back navigation, title/subtitle, and actions.
  */
 @Composable
 fun GlassTopBar(
@@ -232,54 +191,58 @@ fun GlassTopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .liquidGlass(shape = RoundedCornerShape(22.dp), strong = true, elevation = 6.dp)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
     ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(12.dp))
             }
-        } else {
-            Spacer(modifier = Modifier.width(12.dp))
-        }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                content = actions
+            )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            content = actions
-        )
     }
 }
 
 /**
- * Translucent Liquid Glass modal dialog wrapper.
+ * Clean Material 3 modal dialog wrapper following active Light/Dark theme.
  */
 @Composable
 fun GlassDialog(
@@ -294,19 +257,23 @@ fun GlassDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .liquidGlass(shape = RoundedCornerShape(28.dp), strong = true, elevation = 20.dp)
-                .padding(22.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!subtitle.isNullOrBlank()) {
@@ -330,7 +297,7 @@ fun GlassDialog(
 }
 
 /**
- * Translucent Liquid Glass bottom sheet wrapper.
+ * Clean Material 3 bottom sheet wrapper following active Light/Dark theme.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -339,20 +306,19 @@ fun GlassSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val glass = LocalLiquidGlass.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = glass.strongTop.copy(alpha = if (glass.isDark) 0.96f else 0.97f),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.42f),
+        scrimColor = Color.Black.copy(alpha = 0.4f),
         content = content
     )
 }
 
 /**
- * Floating translucent tool bar capsule used in editing/markup/signature/viewer screens.
+ * Clean horizontal toolbar container used in editing/markup/signature/viewer screens.
  */
 @Composable
 fun GlassToolbar(
@@ -360,18 +326,23 @@ fun GlassToolbar(
     horizontalPadding: Dp = 10.dp,
     content: @Composable RowScope.() -> Unit
 ) {
-    Row(
-        modifier = modifier
-            .liquidGlass(shape = RoundedCornerShape(24.dp), strong = true, elevation = 12.dp)
-            .padding(horizontal = horizontalPadding, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        content = content
-    )
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            content = content
+        )
+    }
 }
 
 /**
- * Translucent glass search bar with animated border highlight on focus.
+ * Clean flat search bar with subtle border highlight on focus.
  */
 @Composable
 fun GlassSearchBar(
@@ -381,26 +352,18 @@ fun GlassSearchBar(
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null
 ) {
-    val glass = LocalLiquidGlass.current
     val primary = MaterialTheme.colorScheme.primary
     var focused by remember { mutableStateOf(false) }
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) primary.copy(alpha = 0.65f) else glass.rimHighlight,
-        animationSpec = tween(180),
-        label = "search_border"
-    )
-    val shape = RoundedCornerShape(18.dp)
+    val borderColor = if (focused) primary else MaterialTheme.colorScheme.outline
+    val shape = RoundedCornerShape(12.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(listOf(glass.strongTop, glass.fillBottom)),
-                shape
-            )
-            .border(1.2.dp, borderColor, shape)
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .border(1.dp, borderColor, shape)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -416,7 +379,7 @@ fun GlassSearchBar(
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -453,8 +416,7 @@ fun GlassSearchBar(
 }
 
 /**
- * Hero animated Liquid Glass scan call-to-action button with a gentle breathing halo
- * that respects system reduced-motion settings.
+ * Clean prominent primary Scan Document button in solid professional blue with white text.
  */
 @Composable
 fun AnimatedScanButton(
@@ -464,74 +426,51 @@ fun AnimatedScanButton(
     modifier: Modifier = Modifier,
     badge: @Composable (BoxScope.() -> Unit)? = null
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(24.dp)
-    Box(
+    val shape = RoundedCornerShape(16.dp)
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .glassPressScale(interactionSource, 0.97f)
-            .shadow(
-                elevation = 10.dp,
-                shape = shape,
-                ambientColor = BrandButtonMid.copy(alpha = 0.4f),
-                spotColor = BrandButtonMid.copy(alpha = 0.4f)
-            )
+            .defaultMinSize(minHeight = 68.dp)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(BrandButtonStart, BrandButtonMid, BrandButtonEnd)
-                ),
-                shape
-            )
-            .border(1.2.dp, Color.White.copy(alpha = 0.36f), shape)
+            .background(BrandButtonMid, shape)
             .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White.copy(alpha = 0.25f)),
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = Color.White.copy(alpha = 0.24f)),
                 onClick = onClick
             )
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
-                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DocumentScanner,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
-                )
-            }
-            if (badge != null) {
-                Box(content = badge)
-            }
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DocumentScanner,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.9f)
+            )
+        }
+        if (badge != null) {
+            Box(content = badge)
         }
     }
 }

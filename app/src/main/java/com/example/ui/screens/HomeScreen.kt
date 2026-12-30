@@ -3,11 +3,9 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,6 +51,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,17 +80,14 @@ import com.example.R
 import com.example.model.DraftState
 import com.example.model.ScanDocument
 import com.example.model.formatByteSize
-import com.example.ui.theme.BrandButtonEnd
+import com.example.ui.components.formatDateTime
+import com.example.ui.components.formatFullDate
+import com.example.ui.components.formatShortDate
+import com.example.ui.components.rememberImageRequest
+import com.example.ui.theme.AnimatedScanButton
 import com.example.ui.theme.BrandButtonMid
-import com.example.ui.theme.BrandButtonStart
 import com.example.ui.theme.GlassCard
-import com.example.ui.theme.LocalLiquidGlass
-import com.example.ui.theme.glassPressScale
 import com.example.ui.theme.liquidGlass
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -128,19 +123,19 @@ fun HomeScreen(
 ) {
     val displayed = remember(recentDocuments, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) recentDocuments.take(10)
+        if (q.isEmpty()) recentDocuments.take(12)
         else recentDocuments.filter {
             it.title.lowercase().contains(q) || it.ocrText.lowercase().contains(q)
-        }.take(15)
+        }.take(20)
     }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Classic minimalist top header
-        item {
+        // Header: Brand on left, Cloud status & Settings in top-right
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -155,19 +150,19 @@ fun HomeScreen(
                         contentDescription = "Docify logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
                     )
                     Column {
                         Text(
                             text = "Docify",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = buildString {
-                                if (!userDisplayName.isNullOrBlank()) append("Hi, $userDisplayName · ")
+                                if (!userDisplayName.isNullOrBlank()) append("$userDisplayName · ")
                                 append("${recentDocuments.size} docs · ${formatByteSize(totalStorageBytes)}")
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -202,226 +197,182 @@ fun HomeScreen(
             }
         }
 
-        // Sleek borderless search bar (Oken Scanner style)
-        item {
-            ClassicSearchBar(
-                query = searchQuery,
-                placeholder = "Search documents or text",
-                onQueryChange = onSearchChange,
-                modifier = Modifier.testTag("home_search_input")
-            )
-        }
-
-        // Draft Recovery Strip (animated entrance/exit)
-        item {
-            AnimatedVisibility(
-                visible = draft != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                GlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    strong = true,
-                    elevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
+        // Draft Recovery Strip
+        if (draft != null) {
+            item(key = "draft") {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(),
+                    exit = fadeOut()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f))
-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Unsaved scan",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Continue editing your last capture",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                            )
-                        }
-                        TextButton(onClick = onDiscardDraft, modifier = Modifier.testTag("discard_draft_button")) {
-                            Text("Discard")
-                        }
-                        TextButton(onClick = onResumeDraft, modifier = Modifier.testTag("resume_draft_button")) {
-                            Text("Resume", fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unsaved scan",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Continue your last capture",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                            TextButton(onClick = onDiscardDraft, modifier = Modifier.testTag("discard_draft_button")) {
+                                Text("Discard")
+                            }
+                            TextButton(onClick = onResumeDraft, modifier = Modifier.testTag("resume_draft_button")) {
+                                Text("Resume", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Liquid Glass 4-icon Quick Tools Card + Quick Scan / Import PDF strip
-        item {
+        // Prominent Central Primary Action: Scan Document
+        item(key = "primary_scan_cta") {
+            AnimatedScanButton(
+                title = "Scan Document",
+                subtitle = "Auto-detect edges, crop & save as PDF",
+                onClick = onScanDocument,
+                modifier = Modifier.testTag("hero_scan_button")
+            )
+        }
+
+        // Secondary Primary Actions right below: ID Card Front & Back + Import Image
+        item(key = "secondary_actions") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SecondaryActionCard(
+                    title = "ID Card",
+                    subtitle = "Front & Back",
+                    icon = Icons.Outlined.Badge,
+                    onClick = onIdCardScan,
+                    testTag = "id_card_tile",
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryActionCard(
+                    title = "Import Image",
+                    subtitle = "From Gallery",
+                    icon = Icons.Outlined.PhotoLibrary,
+                    onClick = onImportGallery,
+                    testTag = "import_gallery_tile",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Compact Scanning & Utility Shortcuts (preserves all features cleanly)
+        item(key = "quick_tools") {
             GlassCard(
-                shape = RoundedCornerShape(22.dp),
-                elevation = 8.dp,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 14.dp),
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        ClassicToolIcon(
-                            label = "Smart Scan",
-                            icon = Icons.Outlined.DocumentScanner,
-                            highlighted = true,
-                            testTag = "hero_scan_button",
-                            onClick = onScanDocument,
+                        CompactToolItem(
+                            label = "Quick Scan",
+                            icon = Icons.Outlined.FlashOn,
+                            testTag = "quick_scan_tile",
+                            onClick = onQuickScan,
                             modifier = Modifier.weight(1f)
                         )
-                        ClassicToolIcon(
-                            label = "ID Card",
-                            icon = Icons.Outlined.Badge,
-                            highlighted = false,
-                            testTag = "id_card_tile",
-                            onClick = onIdCardScan,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ClassicToolIcon(
+                        CompactToolItem(
                             label = "Book Scan",
                             icon = Icons.Outlined.AutoStories,
-                            highlighted = false,
                             testTag = "book_scan_tile",
                             onClick = onBookScan,
                             modifier = Modifier.weight(1f)
                         )
-                        ClassicToolIcon(
-                            label = "Gallery",
-                            icon = Icons.Outlined.PhotoLibrary,
-                            highlighted = false,
-                            testTag = "import_gallery_tile",
-                            onClick = onImportGallery,
+                        CompactToolItem(
+                            label = "Import PDF",
+                            icon = Icons.Outlined.PictureAsPdf,
+                            testTag = "import_pdf_tile",
+                            onClick = onImportPdf,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactToolItem(
+                            label = "Image",
+                            icon = Icons.Outlined.Tune,
+                            testTag = "home_image_tools",
+                            onClick = onOpenImageTools,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
+                    HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clickable(onClick = onQuickScan)
-                                .padding(horizontal = 14.dp)
-                                .testTag("quick_scan_tile"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FlashOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Quick Scan",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(0.75.dp)
-                                .height(22.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        CompactToolItem(
+                            label = "Convert",
+                            icon = Icons.Outlined.SwapHoriz,
+                            testTag = "home_converter_tools",
+                            onClick = onOpenConverter,
+                            modifier = Modifier.weight(1f)
                         )
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clickable(onClick = onImportPdf)
-                                .padding(horizontal = 14.dp)
-                                .testTag("import_pdf_tile"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PictureAsPdf,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Import PDF",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        CompactToolItem(
+                            label = "Compress",
+                            icon = Icons.Outlined.Compress,
+                            testTag = "home_compressor_tools",
+                            onClick = onOpenCompressor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactToolItem(
+                            label = "Audio",
+                            icon = Icons.Outlined.GraphicEq,
+                            testTag = "home_audio_tools",
+                            onClick = onOpenAudioEditor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactToolItem(
+                            label = "All Files",
+                            icon = Icons.Outlined.Description,
+                            testTag = "home_all_files_tile",
+                            onClick = onSeeAllLibrary,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
 
-        // All-in-One Studio Tools row
-        item {
-            GlassCard(
-                shape = RoundedCornerShape(20.dp),
-                elevation = 6.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    ClassicToolIcon(
-                        label = "Image",
-                        icon = Icons.Outlined.Tune,
-                        highlighted = false,
-                        testTag = "home_image_tools",
-                        onClick = onOpenImageTools,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClassicToolIcon(
-                        label = "Audio",
-                        icon = Icons.Outlined.GraphicEq,
-                        highlighted = false,
-                        testTag = "home_audio_tools",
-                        onClick = onOpenAudioEditor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClassicToolIcon(
-                        label = "Convert",
-                        icon = Icons.Outlined.SwapHoriz,
-                        highlighted = false,
-                        testTag = "home_converter_tools",
-                        onClick = onOpenConverter,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ClassicToolIcon(
-                        label = "Compress",
-                        icon = Icons.Outlined.Compress,
-                        highlighted = false,
-                        testTag = "home_compressor_tools",
-                        onClick = onOpenCompressor,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
+        // Search bar right above Recent Documents
+        item(key = "search") {
+            ClassicSearchBar(
+                query = searchQuery,
+                placeholder = "Search documents or OCR text",
+                onQueryChange = onSearchChange,
+                modifier = Modifier.testTag("home_search_input")
+            )
         }
 
-        // Section header
-        item {
+        // Recent Documents section header
+        item(key = "recent_header") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -430,15 +381,15 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (searchQuery.isBlank()) "Recent" else "Results",
+                        text = if (searchQuery.isBlank()) "Recent Documents" else "Search Results",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     if (recentDocuments.isNotEmpty()) {
                         Text(
-                            text = "${displayed.size}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "(${displayed.size})",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -456,22 +407,23 @@ fun HomeScreen(
                         )
                     }
                     TextButton(onClick = onSeeAllLibrary) {
-                        Text("All Files", style = MaterialTheme.typography.labelLarge)
+                        Text("See All", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
 
-        // Recent Documents or Calm Minimal Empty State
+        // Properly virtualized Recent Documents
         if (displayed.isEmpty()) {
-            item {
+            item(key = "empty") {
                 GlassCard(
-                    shape = RoundedCornerShape(22.dp),
-                    elevation = 6.dp,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 34.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -480,16 +432,17 @@ fun HomeScreen(
                             contentDescription = "No scans yet",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(88.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(80.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
                         Text(
                             text = if (searchQuery.isBlank()) "No scans yet" else "No matching documents",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tap the scan button below to capture a document, receipt, or ID card offline.",
+                            text = "Tap Scan Document above to capture a page, receipt, or ID card offline.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -498,7 +451,11 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Button(
                                 onClick = onScanDocument,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrandButtonMid,
+                                    contentColor = Color.White
+                                ),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Icon(
@@ -514,7 +471,11 @@ fun HomeScreen(
                 }
             }
         } else if (isGridView) {
-            items(displayed.chunked(2)) { pair ->
+            val rows = displayed.chunked(2)
+            items(
+                items = rows,
+                key = { pair -> "grid_${pair.joinToString("_") { it.id.toString() }}" }
+            ) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -531,57 +492,139 @@ fun HomeScreen(
                 }
             }
         } else {
-            item {
-                GlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    elevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        displayed.forEachIndexed { idx, doc ->
-                            DocumentListRow(
-                                doc = doc,
-                                onClick = { onOpenDocument(doc.id) },
-                                onToggleFavorite = { onToggleFavorite(doc) },
-                                flatInsideCard = true
-                            )
-                            if (idx < displayed.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 74.dp),
-                                    thickness = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
-                            }
-                        }
-                    }
-                }
+            itemsIndexed(
+                items = displayed,
+                key = { _, doc -> "doc_${doc.id}" }
+            ) { _, doc ->
+                DocumentListRow(
+                    doc = doc,
+                    onClick = { onOpenDocument(doc.id) },
+                    onToggleFavorite = { onToggleFavorite(doc) }
+                )
             }
         }
 
-        // Restrained status footer
-        item {
+        // Minimal privacy status footer
+        item(key = "footer") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Lock,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                val note = lastBackupAt?.let {
-                    "Last backup ${SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(it))}"
-                } ?: "100% Free · On-device storage · No ads"
+                val note = remember(lastBackupAt) {
+                    lastBackupAt?.let { "Last backup ${formatDateTime(it)}" }
+                        ?: "100% Free · On-device storage · No ads"
+                }
                 Text(
                     text = note,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SecondaryActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.heightIn(min = 64.dp).testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactToolItem(
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                onClick = onClick
+            )
+            .padding(vertical = 6.dp, horizontal = 2.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -595,12 +638,8 @@ fun ClassicSearchBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .liquidGlass(
-                shape = RoundedCornerShape(16.dp),
-                strong = false,
-                elevation = 4.dp
-            ),
+            .heightIn(min = 48.dp)
+            .liquidGlass(shape = RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -648,94 +687,20 @@ fun ClassicSearchBar(
 }
 
 @Composable
-private fun ClassicToolIcon(
-    label: String,
-    icon: ImageVector,
-    highlighted: Boolean,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val glass = LocalLiquidGlass.current
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-
-    Column(
-        modifier = modifier
-            .glassPressScale(interactionSource, pressedScale = 0.92f)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = primary.copy(alpha = 0.2f)),
-                onClick = onClick
-            )
-            .padding(vertical = 4.dp, horizontal = 2.dp)
-            .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .then(
-                    if (highlighted) Modifier.shadow(
-                        elevation = 8.dp,
-                        shape = CircleShape,
-                        ambientColor = primary.copy(alpha = 0.45f),
-                        spotColor = primary.copy(alpha = 0.45f)
-                    ) else Modifier
-                )
-                .clip(CircleShape)
-                .background(
-                    if (highlighted) Brush.linearGradient(listOf(BrandButtonStart, BrandButtonMid, BrandButtonEnd))
-                    else Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.72f else 0.92f),
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (glass.isDark) 0.42f else 0.6f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        if (highlighted) listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.14f))
-                        else listOf(glass.rimHighlight, glass.rimShadow.copy(alpha = 0.25f))
-                    ),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (highlighted) Color.White else primary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
 fun DocumentGridCard(
     doc: ScanDocument,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val thumbReq = rememberImageRequest(doc.coverPath, 160.dp, 200.dp, cacheKeySuffix = doc.updatedAt.toString())
+    val metaLine = remember(doc.id, doc.updatedAt, doc.pageCount) {
+        "${formatShortDate(doc.updatedAt)} · ${formatByteSize(doc.totalByteSize)}"
+    }
+
     GlassCard(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        elevation = 6.dp,
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier.testTag("doc_card_${doc.id}")
     ) {
         Column {
@@ -745,10 +710,9 @@ fun DocumentGridCard(
                     .aspectRatio(0.82f)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                val cover = doc.coverPath
-                if (cover != null && File(cover).exists()) {
+                if (thumbReq != null) {
                     AsyncImage(
-                        model = File(cover),
+                        model = thumbReq,
                         contentDescription = doc.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -758,15 +722,14 @@ fun DocumentGridCard(
                         imageVector = Icons.Outlined.Description,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(34.dp).align(Alignment.Center)
+                        modifier = Modifier.size(32.dp).align(Alignment.Center)
                     )
                 }
 
-                // Subtle bottom-left page counter
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.62f),
-                    modifier = Modifier.align(Alignment.BottomStart).padding(7.dp)
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                 ) {
                     Text(
                         text = "${doc.pageCount}",
@@ -776,7 +739,6 @@ fun DocumentGridCard(
                     )
                 }
 
-                // Favorite button (48dp touch target)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -788,13 +750,13 @@ fun DocumentGridCard(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.36f)),
+                            .background(Color.Black.copy(alpha = 0.42f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (doc.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (doc.isFavorite) Color(0xFFFF6B6B) else Color.White,
+                            tint = if (doc.isFavorite) Color(0xFFF87171) else Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -802,21 +764,19 @@ fun DocumentGridCard(
             }
 
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = doc.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val dateStr = remember(doc.updatedAt) {
-                    SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(doc.updatedAt))
-                }
                 Text(
-                    text = "$dateStr · ${formatByteSize(doc.totalByteSize)}",
+                    text = metaLine,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
@@ -835,6 +795,11 @@ fun DocumentListRow(
     trailingContent: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val thumbReq = rememberImageRequest(doc.coverPath, 52.dp, 68.dp, cacheKeySuffix = doc.updatedAt.toString())
+    val metaLine = remember(doc.id, doc.updatedAt, doc.pageCount) {
+        "${doc.pageCount} page${if (doc.pageCount == 1) "" else "s"} · ${formatFullDate(doc.updatedAt)} · ${formatByteSize(doc.totalByteSize)}"
+    }
+
     val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -847,14 +812,13 @@ fun DocumentListRow(
             Box(
                 modifier = Modifier
                     .size(50.dp, 64.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                val cover = doc.coverPath
-                if (cover != null && File(cover).exists()) {
+                if (thumbReq != null) {
                     AsyncImage(
-                        model = File(cover),
+                        model = thumbReq,
                         contentDescription = doc.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -877,6 +841,7 @@ fun DocumentListRow(
                         text = doc.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -893,16 +858,13 @@ fun DocumentListRow(
                         Icon(
                             imageVector = Icons.Outlined.CloudDone,
                             contentDescription = "Backed up",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(13.dp)
                         )
                     }
                 }
-                val dateStr = remember(doc.updatedAt) {
-                    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(doc.updatedAt))
-                }
                 Text(
-                    text = "${doc.pageCount} page${if (doc.pageCount == 1) "" else "s"} · $dateStr · ${formatByteSize(doc.totalByteSize)}",
+                    text = metaLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -927,8 +889,7 @@ fun DocumentListRow(
         }
     } else {
         GlassCard(
-            shape = RoundedCornerShape(18.dp),
-            elevation = 5.dp,
+            shape = RoundedCornerShape(14.dp),
             modifier = modifier.fillMaxWidth().testTag("doc_row_${doc.id}")
         ) {
             content()

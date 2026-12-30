@@ -206,18 +206,16 @@ fun EnhanceScreen(
             }
         }
 
-        // Frosted glass controls panel
+        // Clean slate controls panel
         Surface(
-            color = Color.Transparent,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = Color(0xFF1E293B),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xDC182725), Color(0xF00D1615))))
                 .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    width = 0.75.dp,
+                    color = Color(0xFF334155),
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 )
         ) {
             Column(
@@ -299,7 +297,7 @@ fun EnhanceScreen(
                 Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(activeParam.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-                        Text(labelText, color = Color(0xFF7DE2D1), style = MaterialTheme.typography.labelMedium)
+                        Text(labelText, color = Color(0xFF60A5FA), style = MaterialTheme.typography.labelMedium)
                     }
                     Slider(
                         value = value.coerceIn(range.start, range.endInclusive),

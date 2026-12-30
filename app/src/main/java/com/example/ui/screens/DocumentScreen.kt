@@ -278,7 +278,7 @@ fun DocumentScreen(
         modifier = modifier
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).animateContentSize(),
+            modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -320,8 +320,9 @@ fun DocumentScreen(
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { onPreviewPage(index) }
                         ) {
+                            val pageThumbReq = com.example.ui.components.rememberImageRequest(page.processedImagePath, 84.dp, 112.dp)
                             AsyncImage(
-                                model = File(page.processedImagePath),
+                                model = pageThumbReq,
                                 contentDescription = "Page ${index + 1}",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

@@ -399,7 +399,7 @@ private fun DocifyAppRoot(
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = if (showBottomBar) 88.dp else 12.dp)
+                        modifier = Modifier.padding(bottom = if (showBottomBar) 96.dp else 12.dp)
                     )
                 }
             ) { innerPadding ->
@@ -418,26 +418,7 @@ private fun DocifyAppRoot(
                             if (reducedMotion) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
-                                val fromRank = routeRank(initialState)
-                                val toRank = routeRank(targetState)
-                                val goingIntoStudio = toRank >= 20 && fromRank < 20
-                                val leavingStudio = fromRank >= 20 && toRank < 20
-                                val bothTabs = fromRank in 0..3 && toRank in 0..3
-                                when {
-                                    goingIntoStudio -> (fadeIn(tween(240)) + slideInVertically(tween(280)) { it / 14 } + scaleIn(initialScale = 0.96f, animationSpec = tween(260))) togetherWith
-                                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
-                                    leavingStudio -> (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-                                        (fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 12 })
-                                    bothTabs -> {
-                                        val dir = if (toRank >= fromRank) 1 else -1
-                                        (fadeIn(tween(210)) + slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { (it * 0.08f * dir).toInt() }) togetherWith
-                                            (fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { (-it * 0.06f * dir).toInt() })
-                                    }
-                                    toRank >= fromRank -> (fadeIn(tween(220)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 6 }) togetherWith
-                                        (fadeOut(tween(170)) + slideOutHorizontally(tween(190)) { -it / 10 } + scaleOut(targetScale = 0.97f))
-                                    else -> (fadeIn(tween(210)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it / 10 } + scaleIn(initialScale = 0.97f)) togetherWith
-                                        (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { it / 6 })
-                                }
+                                fadeIn(tween(140)) togetherWith fadeOut(tween(110))
                             }
                         },
                         label = "docify_route_transition"
@@ -496,7 +477,8 @@ private fun DocifyAppRoot(
                         onCreateFolder = viewModel::createFolder,
                         onDeleteFolder = viewModel::deleteFolder,
                         onBulkDelete = viewModel::bulkDeleteDocuments,
-                        onBulkMerge = { ids -> viewModel.mergeDocuments(ids, "Merged PDF") }
+                        onBulkMerge = { ids -> viewModel.mergeDocuments(ids, "Merged PDF") },
+                        onExportDocument = viewModel::openExportSheet
                     )
 
                     is ScreenRoute.Tools -> ToolsScreen(
@@ -820,7 +802,7 @@ private fun DocifyAppRoot(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 92.dp)
+                    .padding(end = 16.dp, bottom = 96.dp)
             ) {
                 LiquidGlassFab(
                     icon = Icons.Outlined.DocumentScanner,

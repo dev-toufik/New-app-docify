@@ -193,7 +193,7 @@ fun PagePreviewScreen(
                                 Icon(
                                     imageVector = if (currentPage.isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                                     contentDescription = "Bookmark page",
-                                    tint = if (currentPage.isBookmarked) Color(0xFF2DD4BF) else Color.White
+                                    tint = if (currentPage.isBookmarked) Color(0xFF60A5FA) else Color.White
                                 )
                             }
                         }
@@ -239,13 +239,14 @@ fun PagePreviewScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .border(
                                         width = if (active) 2.dp else 1.dp,
-                                        color = if (active) Color(0xFF2DD4BF) else Color.White.copy(alpha = 0.35f),
+                                        color = if (active) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.35f),
                                         shape = RoundedCornerShape(8.dp)
                                     )
                                     .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
                             ) {
+                                val thumbReq = com.example.ui.components.rememberImageRequest(page.processedImagePath, 48.dp, 64.dp)
                                 AsyncImage(
-                                    model = File(page.processedImagePath),
+                                    model = thumbReq,
                                     contentDescription = "Jump to page ${idx + 1}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -254,7 +255,7 @@ fun PagePreviewScreen(
                                     Icon(
                                         Icons.Rounded.Bookmark,
                                         contentDescription = "Bookmarked",
-                                        tint = Color(0xFF2DD4BF),
+                                        tint = Color(0xFF60A5FA),
                                         modifier = Modifier.size(14.dp).align(Alignment.TopEnd).padding(2.dp)
                                     )
                                 }

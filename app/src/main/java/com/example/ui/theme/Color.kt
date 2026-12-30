@@ -2,68 +2,79 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Docify Clean Minimal Palette — Light (White + Teal/Emerald Accent)
-val CanvasLight = Color(0xFFF6F9F8)
-val SurfaceWhite = Color(0xFFFFFFFF)
-val SurfaceMutedLight = Color(0xFFEEF3F1)
-val SurfaceSubtleLight = Color(0xFFF9FBFA)
-val InkPrimary = Color(0xFF102220)
-val NavyDeep = Color(0xFF0E2B28)
-val SlateSecondary = Color(0xFF5A6E6B)
-val BorderLight = Color(0xFFDCE6E3)
-val BorderSubtleLight = Color(0xFFE7EEEC)
+// --- Docify Professional Material 3 Color System ---
 
-// Primary Teal / Emerald Brand Accents
-val DocifyTeal = Color(0xFF0D7C72)
-val DocifyTealDark = Color(0xFF0A6159)
-val DocifyTealSoft = Color(0xFFE4F4F2)
-val OnDocifyTealSoft = Color(0xFF094742)
+// Light Mode
+val CanvasLight = Color(0xFFF8FAFC)          // Background
+val SurfaceWhite = Color(0xFFFFFFFF)         // Surface
+val SurfaceMutedLight = Color(0xFFF1F5F9)    // Subtle tonal container
+val SurfaceSubtleLight = Color(0xFFF8FAFC)
+val InkPrimary = Color(0xFF0F172A)           // Main Text
+val NavyDeep = Color(0xFF1E293B)             // Deep slate accent
+val SlateSecondary = Color(0xFF64748B)       // Secondary Text
+val BorderLight = Color(0xFFE2E8F0)          // Border
+val BorderSubtleLight = Color(0xFFE2E8F0)
 
-// Secondary Mint / Sage Accent
-val AccentEmerald = Color(0xFF0F9D7A)
-val AccentEmeraldSoft = Color(0xFFE6F7F1)
-val OnAccentEmeraldSoft = Color(0xFF084C3B)
+// Primary Brand Blue (Light Mode)
+val DocifyBlue = Color(0xFF2563EB)
+val DocifyBlueDark = Color(0xFF1D4ED8)
+val DocifyBlueSoft = Color(0xFFEFF6FF)
+val OnDocifyBlueSoft = Color(0xFF1E40AF)
 
-// Semantic Colors
-val TrustTeal = Color(0xFF0F766E)
-val TrustTealSoft = Color(0xFFE6F4F2)
-val OnTrustTealSoft = Color(0xFF0B4F4A)
-val WarningAmber = Color(0xFFB45309)
+// Semantic Status
+val SuccessGreen = Color(0xFF16A34A)
+val SuccessGreenSoft = Color(0xFFDCFCE7)
+val OnSuccessGreenSoft = Color(0xFF14532D)
+val WarningAmber = Color(0xFFD97706)
 val WarningAmberSoft = Color(0xFFFEF3C7)
-val DangerCrimson = Color(0xFFC82829)
-val DangerCrimsonSoft = Color(0xFFFDECEC)
+val DangerCrimson = Color(0xFFDC2626)
+val DangerCrimsonSoft = Color(0xFFFEE2E2)
 val OnDangerCrimsonSoft = Color(0xFF7F1D1D)
 
-// Refined Dark Slate-Teal Palette (WCAG AA+ contrast on dark glass surfaces)
-val CanvasDark = Color(0xFF0A1110)
-val SurfaceDark = Color(0xFF131D1B)
-val SurfaceVariantDark = Color(0xFF1B2826)
-val SurfaceHighDark = Color(0xFF243532)
-val InkDark = Color(0xFFF2F7F6)
-val SlateDark = Color(0xFFA8BFBB)
-val BorderDark = Color(0xFF283B38)
+// Dark Mode
+val CanvasDark = Color(0xFF0F172A)           // Background
+val SurfaceDark = Color(0xFF1E293B)          // Surface
+val SurfaceVariantDark = Color(0xFF1E293B)
+val SurfaceHighDark = Color(0xFF283548)
+val InkDark = Color(0xFFF8FAFC)              // Main Text
+val SlateDark = Color(0xFFCBD5E1)            // Secondary Text
+val BorderDark = Color(0xFF334155)           // Border
 
-val DocifyTealLight = Color(0xFF4FD1C5)
-val TealContainerDark = Color(0xFF103A36)
-val OnTealContainerDark = Color(0xFFD2F5F1)
+val DocifyBlueLight = Color(0xFF60A5FA)      // Primary (Dark Mode icons/links/accents)
+val BlueContainerDark = Color(0xFF1E3A5F)
+val OnBlueContainerDark = Color(0xFFDBEAFE)
+val SuccessGreenDark = Color(0xFF4ADE80)
+val DangerRedDark = Color(0xFFF87171)
 
-val AccentEmeraldLight = Color(0xFF5EEAD4)
-val EmeraldContainerDark = Color(0xFF12382F)
-val OnEmeraldContainerDark = Color(0xFFCFF7EA)
+// Solid CTA Button Colors (crisp white text with >= 5.1:1 contrast in both Light & Dark Mode)
+val BrandButtonStart = Color(0xFF2563EB)
+val BrandButtonMid = Color(0xFF2563EB)
+val BrandButtonEnd = Color(0xFF1D4ED8)
+val DestructiveButtonEnd = Color(0xFFB91C1C)
 
-// High-contrast button gradient stops (safe with white text in BOTH Light & Dark Mode)
-val BrandButtonStart = Color(0xFF0F9B8E)
-val BrandButtonMid = Color(0xFF0D7C72)
-val BrandButtonEnd = Color(0xFF0A6159)
-val DestructiveButtonEnd = Color(0xFF991B1B)
+// Camera / Crop / Enhance Studio Canvas (neutral slate — no teal/neon tint)
+val StudioVoid = Color(0xFF0F172A)
+val StudioScrim = Color(0x990F172A)
+val StudioGlass = Color(0xD91E293B)
+val StudioBorder = Color(0x33FFFFFF)
+val ScannerAccentLight = Color(0xFF60A5FA)
 
-// Camera & Crop Studio Backdrop
-val StudioVoid = Color(0xFF090E0E)
-val StudioScrim = Color(0x99090E0E)
-val StudioGlass = Color(0xCC121B1A)
-val StudioBorder = Color(0x2EFFFFFF)
-
-// Active scanner frame & highlight accent
-val ScannerAccentLight = Color(0xFF2DD4BF)
+// Compatibility aliases kept so remaining references stay cleanly mapped to professional blue/slate
+val DocifyTeal = DocifyBlue
+val DocifyTealDark = DocifyBlueDark
+val DocifyTealSoft = DocifyBlueSoft
+val OnDocifyTealSoft = OnDocifyBlueSoft
+val DocifyTealLight = DocifyBlueLight
+val TealContainerDark = BlueContainerDark
+val OnTealContainerDark = OnBlueContainerDark
+val AccentEmerald = SuccessGreen
+val AccentEmeraldSoft = SuccessGreenSoft
+val OnAccentEmeraldSoft = OnSuccessGreenSoft
+val AccentEmeraldLight = SuccessGreenDark
+val EmeraldContainerDark = Color(0xFF14532D)
+val OnEmeraldContainerDark = Color(0xFFDCFCE7)
+val TrustTeal = DocifyBlue
+val TrustTealSoft = DocifyBlueSoft
+val OnTrustTealSoft = OnDocifyBlueSoft
 val ScannerVermilionLight = ScannerAccentLight
-val LaserCyan = DocifyTeal
+val LaserCyan = DocifyBlue
