@@ -80,21 +80,21 @@ object AuthManager {
     /**
      * Silent startup check using GetGoogleIdOption (never throws blocking UI).
      */
-    suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
+    suspend fun attemptAutoSignIn(        val clientId = runCatching {
+            val resourceId = context.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                context.packageName
+            )
+            if (resourceId != 0) context.getString(resourceId) else null
+        }.getOrNull()): FirebaseUser? {
         val existing = safeCurrentUser()
         if (existing != null) {
             _state.value = AuthState(user = existing)
             return existing
         }
         val activity = context.findActivity() ?: return null
-        val clientId = runCatching {
-    val resourceId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    if (resourceId != 0) context.getString(resourceId) else null
-}.getOrNull()
+        
         if (clientId.isNullOrBlank()) return null
 
         val manager = CredentialManager.create(activity)
