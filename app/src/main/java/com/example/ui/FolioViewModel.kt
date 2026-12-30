@@ -18,14 +18,19 @@ import com.example.data.FolioDatabase
 import com.example.data.ScanRepository
 import com.example.imaging.DocumentProcessor
 import com.example.imaging.EdgeDetector
+import com.example.imaging.MarkupItem
+import com.example.imaging.MarkupRenderer
 import com.example.imaging.OcrEngine
 import com.example.imaging.PdfExporter
+import com.example.imaging.SignatureStore
 import com.example.model.CornerHandle
 import com.example.model.CropQuad
 import com.example.model.DocType
+import com.example.model.DocumentCategory
 import com.example.model.DraftState
 import com.example.model.ExportFormat
 import com.example.model.ExportOptions
+import com.example.model.ExportResolution
 import com.example.model.IdCardLayout
 import com.example.model.IdCardSession
 import com.example.model.IdCardType
@@ -40,7 +45,11 @@ import com.example.model.ScanMode
 import com.example.model.ScanPage
 import com.example.model.SortOption
 import com.example.model.ThemePreference
+import com.example.model.formatByteSize
 import com.example.model.sanitizeFileStem
+import com.example.ui.screens.DocumentWatermarkRequest
+import com.example.ui.screens.WatermarkRenderer
+import com.example.util.PdfPrintHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -78,12 +87,18 @@ sealed interface ScreenRoute {
     data object IdCardPreview : ScreenRoute
     data class Document(val documentId: Long) : ScreenRoute
     data class PagePreview(val documentId: Long, val initialPageIndex: Int) : ScreenRoute
+    data class OcrEditor(val documentId: Long) : ScreenRoute
+    data class SignatureStudio(val documentId: Long? = null, val pageId: Long? = null) : ScreenRoute
+    data class Markup(val documentId: Long, val pageId: Long) : ScreenRoute
+    data class Watermark(val documentId: Long) : ScreenRoute
 }
 
 sealed interface UiEvent {
     data class ShowMessage(val message: String) : UiEvent
     data class ShareFile(val file: File, val mimeType: String, val title: String) : UiEvent
+    data class ShareText(val title: String, val text: String) : UiEvent
     data class RequestSaveFile(val suggestedName: String, val mimeType: String, val docId: Long) : UiEvent
+    data class RequestSaveRawFile(val file: File, val suggestedName: String, val mimeType: String) : UiEvent
     data object LaunchGalleryPicker : UiEvent
     data object LaunchImagesToPdfPicker : UiEvent
     data object LaunchPdfImportPicker : UiEvent
@@ -120,14 +135,25 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     val draft: StateFlow<DraftState?> = repository.draftFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val _storageBreakdown = MutableStateFlow(ScanRepository.StorageBreakdown(0, 0, 0, 0))
+    val storageBreakdown: StateFlow<ScanRepository.StorageBreakdown> = _storageBreakdown.asStateFlow()
+
     var pendingGalleryDocId: Long? = null
     var pendingSaveDocId: Long = -1L
 
     init {
+        refreshStorageBreakdown()
         viewModelScope.launch {
             repository.documentsFlow.collect {
                 if (!_documentsLoaded.value) _documentsLoaded.value = true
+                refreshStorageBreakdown()
             }
+        }
+    }
+
+    fun refreshStorageBreakdown() {
+        viewModelScope.launch {
+            _storageBreakdown.value = repository.getStorageBreakdown()
         }
     }
 
@@ -255,11 +281,23 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun openAudioEditor() { _route.value = ScreenRoute.AudioEditor }
     fun openConverter() { _route.value = ScreenRoute.Converter }
     fun openCompressor() { _route.value = ScreenRoute.Compressor }
+    fun openOcrEditor(docId: Long) { _route.value = ScreenRoute.OcrEditor(docId) }
+    fun openSignatureStudio(docId: Long? = null, pageId: Long? = null) {
+        _route.value = ScreenRoute.SignatureStudio(documentId = docId, pageId = pageId)
+    }
+    fun openMarkupPage(docId: Long, pageId: Long) {
+        _route.value = ScreenRoute.Markup(documentId = docId, pageId = pageId)
+    }
+    fun openWatermark(docId: Long) { _route.value = ScreenRoute.Watermark(docId) }
 
     fun goBackFromSubScreen() {
         _route.value = when (val current = _route.value) {
             is ScreenRoute.Backup -> ScreenRoute.Settings
             is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> lastReturnTab
+            is ScreenRoute.OcrEditor -> ScreenRoute.Document(current.documentId)
+            is ScreenRoute.Watermark -> ScreenRoute.Document(current.documentId)
+            is ScreenRoute.Markup -> ScreenRoute.Document(current.documentId)
+            is ScreenRoute.SignatureStudio -> current.documentId?.let { ScreenRoute.Document(it) } ?: lastReturnTab
             is ScreenRoute.IdCardPreview -> ScreenRoute.IdCardSetup
             is ScreenRoute.IdCardSetup -> lastReturnTab
             is ScreenRoute.Document -> {
@@ -305,6 +343,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemePreference(pref: ThemePreference) = prefs.setTheme(pref)
     fun setAutoCapture(enabled: Boolean) = prefs.setAutoCapture(enabled)
     fun setDefaultFilter(filter: ScanFilter) = prefs.setDefaultFilter(filter)
+    fun setDefaultScanQuality(resolution: ExportResolution) = prefs.setDefaultScanQuality(resolution)
+    fun setDefaultImageFormat(format: ExportFormat) = prefs.setDefaultImageFormat(format)
+    fun setDefaultPdfQuality(quality: Int) = prefs.setDefaultPdfQuality(quality)
+    fun setSearchableOcrPdf(enabled: Boolean) = prefs.setSearchableOcrPdf(enabled)
     fun setAppLock(enabled: Boolean) = prefs.setAppLock(enabled)
     fun setAutoBackup(enabled: Boolean) {
         prefs.setAutoBackup(enabled)
@@ -1161,9 +1203,13 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     // --- Export (PDF / JPG / PNG / ZIP) ---
     fun openExportSheet(documentId: Long) {
         val doc = allDocuments.value.firstOrNull { it.id == documentId } ?: return
+        val s = prefs.settings.value
         _pendingExportOptions.value = _pendingExportOptions.value.copy(
             fileName = sanitizeFileStem(doc.title),
-            password = ""
+            password = "",
+            resolution = s.defaultScanQuality,
+            quality = s.defaultPdfQuality,
+            searchableOcr = s.searchableOcrPdf
         )
         _showExportSheetForDocId.value = documentId
     }
@@ -1484,9 +1530,353 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             _pendingEdit.value = null
             _idCardSession.value = IdCardSession()
             _showExportSheetForDocId.value = null
+            refreshStorageBreakdown()
             setBusy(false)
             _events.tryEmit(UiEvent.ShowMessage("All local documents cleared"))
         }
+    }
+
+    // --- Storage Cleanup ---
+    fun clearTemporaryCache() {
+        viewModelScope.launch {
+            setBusy(true, "Cleaning temporary cache...")
+            val freed = repository.clearTemporaryCache()
+            refreshStorageBreakdown()
+            setBusy(false)
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    if (freed > 0L) "Freed ${formatByteSize(freed)} of cache" else "Cache is already clean"
+                )
+            )
+        }
+    }
+
+    // --- Categories, Bookmarks & Bulk Operations ---
+    fun setDocumentCategory(docId: Long, category: DocumentCategory) {
+        viewModelScope.launch {
+            repository.setDocumentCategory(docId, category)
+            _events.tryEmit(UiEvent.ShowMessage("Category set to ${category.label}"))
+        }
+    }
+
+    fun togglePageBookmark(page: ScanPage) {
+        viewModelScope.launch {
+            val next = !page.isBookmarked
+            repository.setPageBookmarked(page.id, next)
+            _events.tryEmit(UiEvent.ShowMessage(if (next) "Page bookmarked" else "Bookmark removed"))
+        }
+    }
+
+    fun bulkDeleteDocuments(docIds: List<Long>) {
+        if (docIds.isEmpty()) return
+        viewModelScope.launch {
+            setBusy(true, "Deleting ${docIds.size} document(s)...")
+            docIds.forEach { repository.deleteDocument(it) }
+            refreshStorageBreakdown()
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Deleted ${docIds.size} document(s)"))
+        }
+    }
+
+    // --- OCR Editor Helpers ---
+    fun savePerPageOcr(docId: Long, perPage: Map<Long, String>) {
+        viewModelScope.launch {
+            repository.saveOcrResults(docId, perPage)
+            _events.tryEmit(UiEvent.ShowMessage("OCR text saved"))
+        }
+    }
+
+    fun sharePlainText(title: String, text: String) {
+        if (text.isBlank()) {
+            _events.tryEmit(UiEvent.ShowMessage("Nothing to share yet"))
+            return
+        }
+        _events.tryEmit(UiEvent.ShareText(title, text))
+    }
+
+    fun exportOcrTxt(title: String, text: String) {
+        if (text.isBlank()) {
+            _events.tryEmit(UiEvent.ShowMessage("No text to export"))
+            return
+        }
+        viewModelScope.launch {
+            val fileName = "${sanitizeFileStem(title)}_ocr.txt"
+            val file = repository.newExportFile(fileName)
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { file.writeText(text, Charsets.UTF_8); true }.getOrDefault(false)
+            }
+            if (ok) {
+                refreshStorageBreakdown()
+                _events.tryEmit(UiEvent.RequestSaveRawFile(file, fileName, "text/plain"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not create text file"))
+            }
+        }
+    }
+
+    // --- Signature Stamping ---
+    fun applySignatureToPage(
+        page: ScanPage,
+        sigFile: File,
+        cx: Float,
+        cy: Float,
+        widthRatio: Float,
+        rotationDeg: Float,
+        opacity: Float
+    ) {
+        viewModelScope.launch {
+            setBusy(true, "Applying signature...")
+            val outFile = repository.newStagingPreviewFile()
+            val ok = SignatureStore.compositeSignatureOnPage(
+                pageImagePath = page.processedImagePath,
+                signatureFile = sigFile,
+                centerXNorm = cx,
+                centerYNorm = cy,
+                widthRatio = widthRatio,
+                rotationDegrees = rotationDeg,
+                opacity = opacity,
+                outputFile = outFile
+            )
+            if (ok) {
+                repository.updatePageImageOnly(page, outFile.absolutePath, page.filter, page.clarity, page.rotationDegrees)
+                refreshStorageBreakdown()
+                setBusy(false)
+                _route.value = ScreenRoute.Document(page.documentId)
+                _events.tryEmit(UiEvent.ShowMessage("Signature applied to page"))
+            } else {
+                runCatching { outFile.delete() }
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not apply signature"))
+            }
+        }
+    }
+
+    // --- Markup Flattening ---
+    fun saveMarkupToPage(page: ScanPage, items: List<MarkupItem>) {
+        if (items.isEmpty()) {
+            _route.value = ScreenRoute.Document(page.documentId)
+            return
+        }
+        viewModelScope.launch {
+            setBusy(true, "Saving annotations...")
+            val outFile = repository.newStagingPreviewFile()
+            val ok = MarkupRenderer.flattenMarkupToFile(page.processedImagePath, items, outFile)
+            if (ok) {
+                repository.updatePageImageOnly(page, outFile.absolutePath, page.filter, page.clarity, page.rotationDegrees)
+                refreshStorageBreakdown()
+                setBusy(false)
+                _route.value = ScreenRoute.Document(page.documentId)
+                _events.tryEmit(UiEvent.ShowMessage("Markup saved to page"))
+            } else {
+                runCatching { outFile.delete() }
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not save markup"))
+            }
+        }
+    }
+
+    // --- Watermark Studio ---
+    fun saveWatermarkedCopy(req: DocumentWatermarkRequest) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(req.documentId) ?: return@launch
+            val sorted = doc.pages.sortedBy { it.orderIndex }
+            if (sorted.isEmpty()) return@launch
+            setBusy(true, "Applying watermark...")
+            val targets = if (req.config.allPages) sorted else listOfNotNull(sorted.getOrNull(req.selectedPageIndex) ?: sorted.firstOrNull())
+            val outPairs = mutableListOf<Pair<File, String>>()
+            for (p in targets) {
+                val out = repository.newStagingPreviewFile()
+                val ok = WatermarkRenderer.applyWatermarkToFile(p.processedImagePath, req.config, out)
+                if (ok) outPairs.add(out to p.sideLabel) else runCatching { out.delete() }
+            }
+            if (outPairs.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not apply watermark"))
+                return@launch
+            }
+            val newDocId = repository.createDocumentFromImages(
+                title = "${doc.title} (Watermarked)",
+                imageFiles = outPairs,
+                docType = doc.docType,
+                isSensitive = doc.isSensitive,
+                filter = ScanFilter.ORIGINAL
+            )
+            outPairs.forEach { runCatching { it.first.delete() } }
+            refreshStorageBreakdown()
+            setBusy(false)
+            openDocument(newDocId)
+            _events.tryEmit(UiEvent.ShowMessage("Saved watermarked copy (${outPairs.size} page(s))"))
+        }
+    }
+
+    fun exportWatermarkedPdf(req: DocumentWatermarkRequest) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(req.documentId) ?: return@launch
+            val sorted = doc.pages.sortedBy { it.orderIndex }
+            if (sorted.isEmpty()) return@launch
+            setBusy(true, "Building watermarked PDF...")
+            val tempFiles = mutableListOf<File>()
+            val tempPages = mutableListOf<ScanPage>()
+            val s = prefs.settings.value
+            for ((idx, p) in sorted.withIndex()) {
+                val shouldApply = req.config.allPages || idx == req.selectedPageIndex
+                if (shouldApply) {
+                    val out = repository.newStagingPreviewFile()
+                    val ok = WatermarkRenderer.applyWatermarkToFile(p.processedImagePath, req.config, out)
+                    if (ok) {
+                        tempFiles.add(out)
+                        tempPages.add(p.copy(processedImagePath = out.absolutePath))
+                    } else {
+                        runCatching { out.delete() }
+                        tempPages.add(p)
+                    }
+                } else {
+                    tempPages.add(p)
+                }
+            }
+            val pdfName = "${sanitizeFileStem(doc.title)}_watermarked.pdf"
+            val pdfFile = repository.newExportFile(pdfName)
+            val saved = PdfExporter.exportToFile(
+                tempPages,
+                pdfFile,
+                ExportOptions(
+                    format = ExportFormat.PDF,
+                    resolution = s.defaultScanQuality,
+                    quality = s.defaultPdfQuality,
+                    searchableOcr = false,
+                    fileName = pdfName.removeSuffix(".pdf")
+                )
+            )
+            tempFiles.forEach { runCatching { it.delete() } }
+            refreshStorageBreakdown()
+            setBusy(false)
+            if (saved != null) {
+                _events.tryEmit(UiEvent.ShareFile(saved, "application/pdf", "${doc.title} (Watermarked)"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not export watermarked PDF"))
+            }
+        }
+    }
+
+    // --- Printing ---
+    fun printDocumentPdf(context: Context, docId: Long) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val s = prefs.settings.value
+            setBusy(true, "Preparing document for printing...")
+            val fileName = "${sanitizeFileStem(doc.title)}_print.pdf"
+            val outFile = repository.newExportFile(fileName)
+            val saved = PdfExporter.exportToFile(
+                doc.pages,
+                outFile,
+                ExportOptions(
+                    format = ExportFormat.PDF,
+                    resolution = s.defaultScanQuality,
+                    quality = s.defaultPdfQuality,
+                    searchableOcr = s.searchableOcrPdf,
+                    fileName = sanitizeFileStem(doc.title)
+                )
+            )
+            setBusy(false)
+            if (saved != null) {
+                val started = PdfPrintHelper.printPdfFile(context, saved, doc.title)
+                if (!started) {
+                    _events.tryEmit(UiEvent.ShowMessage("Print service is unavailable on this device"))
+                }
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not prepare PDF for printing"))
+            }
+        }
+    }
+
+    // --- Multi-Mode PDF Splitting ---
+    fun splitDocumentByRanges(docId: Long, rangesExpr: String) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val pages = doc.pages.sortedBy { it.orderIndex }
+            val ranges = parsePageRanges(rangesExpr, pages.size)
+            if (ranges.isEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("Enter valid ranges like 1-2, 3-5"))
+                return@launch
+            }
+            setBusy(true, "Splitting into ${ranges.size} document(s)...")
+            ranges.forEachIndexed { idx, indices ->
+                val files = indices.map { pages[it] }.map { File(it.processedImagePath) to it.sideLabel }
+                repository.createDocumentFromImages("${doc.title} (Range ${idx + 1})", files, doc.docType, doc.isSensitive)
+            }
+            refreshStorageBreakdown()
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Created ${ranges.size} split document(s) in Files"))
+        }
+    }
+
+    fun splitDocumentIndividual(docId: Long) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val pages = doc.pages.sortedBy { it.orderIndex }
+            if (pages.size < 2) {
+                _events.tryEmit(UiEvent.ShowMessage("Need at least 2 pages to split"))
+                return@launch
+            }
+            setBusy(true, "Extracting ${pages.size} individual pages...")
+            pages.forEachIndexed { idx, p ->
+                repository.createDocumentFromImages(
+                    "${doc.title} (Page ${idx + 1})",
+                    listOf(File(p.processedImagePath) to p.sideLabel),
+                    doc.docType,
+                    doc.isSensitive
+                )
+            }
+            refreshStorageBreakdown()
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Created ${pages.size} single-page documents in Files"))
+        }
+    }
+
+    fun splitDocumentByInterval(docId: Long, step: Int) {
+        val safeStep = step.coerceAtLeast(1)
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            val pages = doc.pages.sortedBy { it.orderIndex }
+            if (pages.size <= safeStep) {
+                _events.tryEmit(UiEvent.ShowMessage("Choose an interval smaller than ${pages.size} pages"))
+                return@launch
+            }
+            val chunks = pages.chunked(safeStep)
+            setBusy(true, "Splitting into ${chunks.size} part(s)...")
+            chunks.forEachIndexed { idx, chunk ->
+                repository.createDocumentFromImages(
+                    "${doc.title} (Part ${idx + 1})",
+                    chunk.map { File(it.processedImagePath) to it.sideLabel },
+                    doc.docType,
+                    doc.isSensitive
+                )
+            }
+            refreshStorageBreakdown()
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Split into ${chunks.size} documents in Files"))
+        }
+    }
+
+    private fun parsePageRanges(expr: String, maxPages: Int): List<List<Int>> {
+        if (maxPages <= 0) return emptyList()
+        return expr.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { token ->
+                if (token.contains("-")) {
+                    val parts = token.split("-").map { it.trim().toIntOrNull() }
+                    val start = parts.getOrNull(0)
+                    val end = parts.getOrNull(1)
+                    if (start != null && end != null && start in 1..maxPages && end in 1..maxPages) {
+                        val range = if (start <= end) start..end else end..start
+                        range.map { it - 1 }
+                    } else null
+                } else {
+                    val single = token.toIntOrNull()
+                    if (single != null && single in 1..maxPages) listOf(single - 1) else null
+                }
+            }
     }
 
     private fun setBusy(busy: Boolean, label: String = "") {

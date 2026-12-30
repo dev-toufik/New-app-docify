@@ -51,10 +51,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Merge
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateListOf
+import com.example.model.DocumentCategory
 import com.example.model.LibraryTab
 import com.example.model.ScanDocument
 import com.example.model.ScanFolder
 import com.example.model.SortOption
+import com.example.ui.theme.GlassButton
+import com.example.ui.theme.GlassButtonStyle
 import com.example.ui.theme.GlassCard
 
 @Composable
@@ -79,6 +87,8 @@ fun LibraryScreen(
     onMoveDocumentToFolder: (Long, Long?) -> Unit,
     onCreateFolder: (String) -> Unit,
     onDeleteFolder: (Long) -> Unit,
+    onBulkDelete: (List<Long>) -> Unit = {},
+    onBulkMerge: (List<Long>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
@@ -88,6 +98,14 @@ fun LibraryScreen(
     var renameText by remember { mutableStateOf("") }
     var docToDelete by remember { mutableStateOf<ScanDocument?>(null) }
     var docToMove by remember { mutableStateOf<ScanDocument?>(null) }
+    var selectedCategory by remember { mutableStateOf<DocumentCategory?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    val selectedIds = remember { mutableStateListOf<Long>() }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+
+    val displayedDocs = remember(documents, selectedCategory) {
+        if (selectedCategory == null) documents else documents.filter { it.category == selectedCategory }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Clean classic header
@@ -111,6 +129,16 @@ fun LibraryScreen(
                 )
             }
             Row {
+                IconButton(onClick = {
+                    selectionMode = !selectionMode
+                    if (!selectionMode) selectedIds.clear()
+                }) {
+                    Icon(
+                        imageVector = if (selectionMode) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+                        contentDescription = if (selectionMode) "Exit selection mode" else "Select multiple documents",
+                        tint = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(onClick = { showNewFolderDialog = true }, modifier = Modifier.testTag("new_folder_button")) {
                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = "Create folder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -148,9 +176,9 @@ fun LibraryScreen(
                 .testTag("library_search_input")
         )
 
-        // Category tabs
+        // Primary library tabs
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(LibraryTab.entries) { tab ->
@@ -161,6 +189,62 @@ fun LibraryScreen(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.testTag("library_tab_${tab.name.lowercase()}")
                 )
+            }
+        }
+
+        // Category filter chips
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            item {
+                FilterChip(
+                    selected = selectedCategory == null,
+                    onClick = { selectedCategory = null },
+                    label = { Text("All Types") },
+                    shape = RoundedCornerShape(8.dp)
+                )
+            }
+            items(DocumentCategory.entries) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                    label = { Text(cat.label) },
+                    shape = RoundedCornerShape(8.dp)
+                )
+            }
+        }
+
+        if (selectionMode) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                strong = true
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("${selectedIds.size} selected", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    GlassButton(
+                        text = "Merge",
+                        icon = Icons.Outlined.Merge,
+                        style = GlassButtonStyle.SECONDARY,
+                        enabled = selectedIds.size >= 2,
+                        onClick = {
+                            onBulkMerge(selectedIds.toList())
+                            selectedIds.clear()
+                            selectionMode = false
+                        }
+                    )
+                    GlassButton(
+                        text = "Delete",
+                        icon = Icons.Outlined.Delete,
+                        style = GlassButtonStyle.DESTRUCTIVE,
+                        enabled = selectedIds.isNotEmpty(),
+                        onClick = { showBulkDeleteConfirm = true }
+                    )
+                }
             }
         }
 
@@ -233,7 +317,7 @@ fun LibraryScreen(
                 }
             }
 
-            if (documents.isEmpty()) {
+            if (displayedDocs.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
@@ -248,8 +332,8 @@ fun LibraryScreen(
                         )
                     }
                 }
-            } else if (isGridView) {
-                items(documents.chunked(2)) { pair ->
+            } else if (isGridView && !selectionMode) {
+                items(displayedDocs.chunked(2)) { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { doc ->
                             DocumentGridCard(
@@ -270,15 +354,25 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
-                            documents.forEachIndexed { idx, doc ->
+                            displayedDocs.forEachIndexed { idx, doc ->
                                 var menuOpen by remember(doc.id) { mutableStateOf(false) }
+                                val isSelected = doc.id in selectedIds
                                 DocumentListRow(
                                     doc = doc,
-                                    onClick = { onOpenDocument(doc.id) },
+                                    onClick = {
+                                        if (selectionMode) {
+                                            if (isSelected) selectedIds.remove(doc.id) else selectedIds.add(doc.id)
+                                        } else onOpenDocument(doc.id)
+                                    },
                                     onToggleFavorite = { onToggleFavorite(doc) },
                                     flatInsideCard = true,
                                     trailingContent = {
-                                        IconButton(onClick = { menuOpen = true }) {
+                                        if (selectionMode) {
+                                            Checkbox(
+                                                checked = isSelected,
+                                                onCheckedChange = { if (it) selectedIds.add(doc.id) else selectedIds.remove(doc.id) }
+                                            )
+                                        } else IconButton(onClick = { menuOpen = true }) {
                                             Icon(
                                                 Icons.Outlined.MoreVert,
                                                 contentDescription = "Document actions",
@@ -423,6 +517,23 @@ fun LibraryScreen(
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { docToDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("Delete ${selectedIds.size} Document(s)?") },
+            text = { Text("Permanently delete the selected documents and all their pages from this device?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onBulkDelete(selectedIds.toList())
+                    selectedIds.clear()
+                    selectionMode = false
+                    showBulkDeleteConfirm = false
+                }) { Text("Delete All", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") } }
         )
     }
 }

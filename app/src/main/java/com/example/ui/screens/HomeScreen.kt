@@ -112,6 +112,9 @@ fun HomeScreen(
     onOpenAudioEditor: () -> Unit = {},
     onOpenConverter: () -> Unit = {},
     onOpenCompressor: () -> Unit = {},
+    onOpenSignatureStudio: () -> Unit = {},
+    userDisplayName: String? = null,
+    totalStorageBytes: Long = 0L,
     onOpenDocument: (Long) -> Unit,
     onToggleFavorite: (ScanDocument) -> Unit,
     onOpenSettings: () -> Unit,
@@ -153,12 +156,22 @@ fun HomeScreen(
                             .size(34.dp)
                             .clip(RoundedCornerShape(8.dp))
                     )
-                    Text(
-                        text = "Docify",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Column {
+                        Text(
+                            text = "Docify",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = buildString {
+                                if (!userDisplayName.isNullOrBlank()) append("Hi, $userDisplayName · ")
+                                append("${recentDocuments.size} docs · ${formatByteSize(totalStorageBytes)}")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -559,7 +572,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 val note = lastBackupAt?.let {
                     "Last backup ${SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(it))}"
-                } ?: "Private on-device storage · No ads"
+                } ?: "100% Free · On-device storage · No ads"
                 Text(
                     text = note,
                     style = MaterialTheme.typography.labelSmall,

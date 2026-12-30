@@ -86,9 +86,13 @@ import com.example.ui.screens.IdCardPreviewScreen
 import com.example.ui.screens.IdCardSetupScreen
 import com.example.ui.screens.ImageToolsScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.MarkupScreen
+import com.example.ui.screens.OcrEditorScreen
 import com.example.ui.screens.PagePreviewScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SignatureScreen
 import com.example.ui.screens.ToolsScreen
+import com.example.ui.screens.WatermarkScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -252,6 +256,7 @@ private fun DocifyAppRoot(
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
 
     val documentsLoaded by viewModel.documentsLoaded.collectAsStateWithLifecycle()
+    val storageBreakdown by viewModel.storageBreakdown.collectAsStateWithLifecycle()
     val canUndoEnhance by viewModel.canUndoEnhance.collectAsStateWithLifecycle()
     val canRedoEnhance by viewModel.canRedoEnhance.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -313,8 +318,22 @@ private fun DocifyAppRoot(
             when (event) {
                 is UiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
                 is UiEvent.ShareFile -> onShareFile(event.file, event.mimeType, event.title)
+                is UiEvent.ShareText -> {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, event.title)
+                            putExtra(Intent.EXTRA_TEXT, event.text)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share ${event.title}"))
+                    }
+                }
                 is UiEvent.RequestSaveFile -> {
                     viewModel.pendingSaveDocId = event.docId
+                    saveFileLauncher.launch(event.suggestedName to event.mimeType)
+                }
+                is UiEvent.RequestSaveRawFile -> {
+                    pendingRawSaveFile = event.file
                     saveFileLauncher.launch(event.suggestedName to event.mimeType)
                 }
                 is UiEvent.LaunchGalleryPicker -> {
@@ -347,6 +366,9 @@ private fun DocifyAppRoot(
         is ScreenRoute.IdCardPreview -> 13
         is ScreenRoute.Document -> 14
         is ScreenRoute.PagePreview -> 15
+        is ScreenRoute.OcrEditor -> 16
+        is ScreenRoute.Watermark -> 17
+        is ScreenRoute.SignatureStudio, is ScreenRoute.Markup -> 18
         is ScreenRoute.Camera -> 20
         is ScreenRoute.Crop -> 21
         is ScreenRoute.Enhance -> 22
@@ -422,6 +444,9 @@ private fun DocifyAppRoot(
                         onOpenAudioEditor = viewModel::openAudioEditor,
                         onOpenConverter = viewModel::openConverter,
                         onOpenCompressor = viewModel::openCompressor,
+                        onOpenSignatureStudio = { viewModel.openSignatureStudio() },
+                        userDisplayName = authState.user?.displayName,
+                        totalStorageBytes = storageBreakdown.totalBytes,
                         onOpenDocument = viewModel::openDocument,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onOpenSettings = { viewModel.navigateToTab(ScreenRoute.Settings) },
@@ -451,7 +476,9 @@ private fun DocifyAppRoot(
                         onDeleteDocument = viewModel::deleteDocument,
                         onMoveDocumentToFolder = viewModel::moveDocumentToFolder,
                         onCreateFolder = viewModel::createFolder,
-                        onDeleteFolder = viewModel::deleteFolder
+                        onDeleteFolder = viewModel::deleteFolder,
+                        onBulkDelete = viewModel::bulkDeleteDocuments,
+                        onBulkMerge = { ids -> viewModel.mergeDocuments(ids, "Merged PDF") }
                     )
 
                     is ScreenRoute.Tools -> ToolsScreen(
@@ -472,7 +499,14 @@ private fun DocifyAppRoot(
                         onOpenImageTools = viewModel::openImageTools,
                         onOpenAudioEditor = viewModel::openAudioEditor,
                         onOpenConverter = viewModel::openConverter,
-                        onOpenCompressor = viewModel::openCompressor
+                        onOpenCompressor = viewModel::openCompressor,
+                        onOpenSignatureStudio = { viewModel.openSignatureStudio() },
+                        onOpenOcrEditor = viewModel::openOcrEditor,
+                        onOpenWatermark = viewModel::openWatermark,
+                        onPrintDocument = { docId -> viewModel.printDocumentPdf(context, docId) },
+                        onSplitRanges = viewModel::splitDocumentByRanges,
+                        onSplitIndividual = viewModel::splitDocumentIndividual,
+                        onSplitInterval = viewModel::splitDocumentByInterval
                     )
 
                     is ScreenRoute.ImageTools -> ImageToolsScreen(
@@ -517,7 +551,13 @@ private fun DocifyAppRoot(
                         onDefaultFilterChange = viewModel::setDefaultFilter,
                         onAppLockChange = viewModel::setAppLock,
                         onOpenBackup = viewModel::openBackupScreen,
-                        onClearLocalData = viewModel::clearAllLocalData
+                        onClearLocalData = viewModel::clearAllLocalData,
+                        storageBreakdown = storageBreakdown,
+                        onClearTempCache = viewModel::clearTemporaryCache,
+                        onDefaultScanQualityChange = viewModel::setDefaultScanQuality,
+                        onDefaultImageFormatChange = viewModel::setDefaultImageFormat,
+                        onDefaultPdfQualityChange = viewModel::setDefaultPdfQuality,
+                        onSearchableOcrChange = viewModel::setSearchableOcrPdf
                     )
 
                     is ScreenRoute.Backup -> CloudBackupScreen(
@@ -648,7 +688,13 @@ private fun DocifyAppRoot(
                                 onRotatePage = { p -> viewModel.quickRotatePage(p, 90) },
                                 onDuplicatePage = viewModel::duplicatePage,
                                 onMovePage = { from, to -> viewModel.movePage(doc.id, from, to) },
-                                onDeletePage = viewModel::deletePage
+                                onDeletePage = viewModel::deletePage,
+                                onOpenOcrEditor = { viewModel.openOcrEditor(doc.id) },
+                                onOpenWatermark = { viewModel.openWatermark(doc.id) },
+                                onPrintPdf = { viewModel.printDocumentPdf(context, doc.id) },
+                                onMarkupPage = { p -> viewModel.openMarkupPage(doc.id, p.id) },
+                                onSignPage = { p -> viewModel.openSignatureStudio(doc.id, p.id) },
+                                onSetCategory = { cat -> viewModel.setDocumentCategory(doc.id, cat) }
                             )
                         } else if (documentsLoaded) {
                             LaunchedEffect(current.documentId) { viewModel.navigateToTab(ScreenRoute.Home) }
@@ -665,8 +711,72 @@ private fun DocifyAppRoot(
                             pages = doc?.pages ?: emptyList(),
                             initialIndex = current.initialPageIndex,
                             onEditPage = viewModel::editExistingPage,
+                            onRotatePage = { p -> viewModel.quickRotatePage(p, 90) },
+                            onToggleBookmark = viewModel::togglePageBookmark,
+                            onMarkupPage = { p -> doc?.let { viewModel.openMarkupPage(it.id, p.id) } },
+                            onSignPage = { p -> doc?.let { viewModel.openSignatureStudio(it.id, p.id) } },
+                            onCopyOcr = { viewModel.copyTextToClipboard(it) },
+                            onSharePdf = { doc?.let { viewModel.openExportSheet(it.id) } },
+                            onPrintPdf = { doc?.let { viewModel.printDocumentPdf(context, it.id) } },
                             onBack = viewModel::goBackFromSubScreen
                         )
+                    }
+
+                    is ScreenRoute.OcrEditor -> {
+                        val doc = allDocs.firstOrNull { it.id == current.documentId }
+                        if (doc != null) {
+                            OcrEditorScreen(
+                                document = doc,
+                                ocrRunning = ocrRunning,
+                                onRunOcr = { viewModel.runOcrOnDocument(doc.id) },
+                                onSavePerPageOcr = { map -> viewModel.savePerPageOcr(doc.id, map) },
+                                onCopyText = { viewModel.copyTextToClipboard(it) },
+                                onShareText = viewModel::sharePlainText,
+                                onExportTxt = viewModel::exportOcrTxt,
+                                onBack = viewModel::goBackFromSubScreen
+                            )
+                        } else {
+                            LaunchedEffect(current.documentId) { viewModel.goBackFromSubScreen() }
+                        }
+                    }
+
+                    is ScreenRoute.SignatureStudio -> {
+                        val targetPage = if (current.documentId != null && current.pageId != null) {
+                            allDocs.firstOrNull { it.id == current.documentId }?.pages?.firstOrNull { it.id == current.pageId }
+                        } else null
+                        SignatureScreen(
+                            targetPage = targetPage,
+                            onApplySignatureToPage = viewModel::applySignatureToPage,
+                            onShowMessage = onShowToast,
+                            onBack = viewModel::goBackFromSubScreen
+                        )
+                    }
+
+                    is ScreenRoute.Markup -> {
+                        val page = allDocs.firstOrNull { it.id == current.documentId }?.pages?.firstOrNull { it.id == current.pageId }
+                        if (page != null) {
+                            MarkupScreen(
+                                page = page,
+                                onSaveMarkup = viewModel::saveMarkupToPage,
+                                onBack = viewModel::goBackFromSubScreen
+                            )
+                        } else {
+                            LaunchedEffect(current.pageId) { viewModel.goBackFromSubScreen() }
+                        }
+                    }
+
+                    is ScreenRoute.Watermark -> {
+                        val doc = allDocs.firstOrNull { it.id == current.documentId }
+                        if (doc != null) {
+                            WatermarkScreen(
+                                document = doc,
+                                onSaveWatermarkedCopy = viewModel::saveWatermarkedCopy,
+                                onExportWatermarkedPdf = viewModel::exportWatermarkedPdf,
+                                onBack = viewModel::goBackFromSubScreen
+                            )
+                        } else {
+                            LaunchedEffect(current.documentId) { viewModel.goBackFromSubScreen() }
+                        }
                     }
                         }
                     }

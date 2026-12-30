@@ -299,6 +299,13 @@ fun ExportSheet(
                         Text("Page numbers (Page X of Y)", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = options.pageNumbersEnabled, onCheckedChange = { onOptionsChange(options.copy(pageNumbersEnabled = it)) })
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Searchable OCR text layer", style = MaterialTheme.typography.bodyMedium)
+                            Text("Embed recognized text inside the PDF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = options.searchableOcr, onCheckedChange = { onOptionsChange(options.copy(searchableOcr = it)) })
+                    }
 
                     OutlinedTextField(
                         value = options.watermarkText,

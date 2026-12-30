@@ -37,7 +37,14 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,7 +78,7 @@ import com.example.ui.theme.LocalLiquidGlass
 import com.example.ui.theme.glassPressScale
 
 private enum class ActiveToolDialog {
-    MERGE, SPLIT, COMPRESS, EXTRACT, PDF_TO_IMAGES, RENAME, PROTECT, OCR
+    MERGE, SPLIT, COMPRESS, EXTRACT, PDF_TO_IMAGES, RENAME, PROTECT, OCR, OCR_EDITOR, WATERMARK, PRINT
 }
 
 private data class ToolRowItem(
@@ -102,6 +109,13 @@ fun ToolsScreen(
     onOpenAudioEditor: () -> Unit = {},
     onOpenConverter: () -> Unit = {},
     onOpenCompressor: () -> Unit = {},
+    onOpenSignatureStudio: () -> Unit = {},
+    onOpenOcrEditor: (Long) -> Unit = {},
+    onOpenWatermark: (Long) -> Unit = {},
+    onPrintDocument: (Long) -> Unit = {},
+    onSplitRanges: (Long, String) -> Unit = { _, _ -> },
+    onSplitIndividual: (Long) -> Unit = {},
+    onSplitInterval: (Long, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var activeDialog by remember { mutableStateOf<ActiveToolDialog?>(null) }
@@ -136,9 +150,11 @@ fun ToolsScreen(
 
         item {
             ToolGroupSection(
-                header = "Smart Text & Import",
+                header = "Smart Text, Sign & Import",
                 items = listOf(
-                    ToolRowItem("Recognize Text (OCR)", "Extract copyable text offline", Icons.Outlined.TextFields, "tool_ocr") { activeDialog = ActiveToolDialog.OCR },
+                    ToolRowItem("OCR Text Editor", "Recognize, edit, search, replace & export TXT", Icons.Outlined.TextFields, "tool_ocr_editor") { activeDialog = ActiveToolDialog.OCR_EDITOR },
+                    ToolRowItem("Signature Studio", "Draw, save & reuse transparent PNG signatures", Icons.Outlined.Draw, "tool_signature_studio", onOpenSignatureStudio),
+                    ToolRowItem("Recognize Text (OCR)", "Quick offline scan text readout", Icons.Outlined.TextFields, "tool_ocr") { activeDialog = ActiveToolDialog.OCR },
                     ToolRowItem("Images to PDF", "Combine gallery photos into a PDF", Icons.Outlined.PhotoLibrary, "tool_images_to_pdf", onImagesToPdf),
                     ToolRowItem("Import Existing PDF", "Open and edit a PDF from device", Icons.Outlined.PictureAsPdf, "tool_import_pdf", onImportPdf)
                 )
@@ -149,11 +165,13 @@ fun ToolsScreen(
             ToolGroupSection(
                 header = "PDF Utilities",
                 items = listOf(
-                    ToolRowItem("Merge PDFs", "Join multiple documents into one", Icons.Outlined.Merge, "tool_merge") { activeDialog = ActiveToolDialog.MERGE },
-                    ToolRowItem("Split PDF", "Divide a document into two parts", Icons.Outlined.CallSplit, "tool_split") { activeDialog = ActiveToolDialog.SPLIT },
+                    ToolRowItem("Merge PDFs", "Join and reorder multiple documents into one", Icons.Outlined.Merge, "tool_merge") { activeDialog = ActiveToolDialog.MERGE },
+                    ToolRowItem("Split PDF", "Split by page, range, interval, or single pages", Icons.Outlined.CallSplit, "tool_split") { activeDialog = ActiveToolDialog.SPLIT },
+                    ToolRowItem("Watermark PDF", "Add custom text or logo watermark with preview", Icons.Outlined.WaterDrop, "tool_watermark") { activeDialog = ActiveToolDialog.WATERMARK },
                     ToolRowItem("Extract Pages", "Save selected pages as a new PDF", Icons.Outlined.FilterNone, "tool_extract") { activeDialog = ActiveToolDialog.EXTRACT },
                     ToolRowItem("Compress PDF", "Reduce size for quick sharing", Icons.Outlined.Compress, "tool_compress") { activeDialog = ActiveToolDialog.COMPRESS },
-                    ToolRowItem("PDF to Images", "Export every page as JPG in a ZIP", Icons.Outlined.Image, "tool_pdf_to_images") { activeDialog = ActiveToolDialog.PDF_TO_IMAGES }
+                    ToolRowItem("PDF to Images", "Export every page as JPG in a ZIP", Icons.Outlined.Image, "tool_pdf_to_images") { activeDialog = ActiveToolDialog.PDF_TO_IMAGES },
+                    ToolRowItem("Print PDF", "Send any document to Android Print Service", Icons.Outlined.Print, "tool_print_pdf") { activeDialog = ActiveToolDialog.PRINT }
                 )
             )
         }
@@ -193,9 +211,14 @@ fun ToolsScreen(
         ActiveToolDialog.MERGE -> MergeDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { ids, title ->
             onMerge(ids, title); activeDialog = null
         })
-        ActiveToolDialog.SPLIT -> SplitDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { id, page ->
-            onSplit(id, page); activeDialog = null
-        })
+        ActiveToolDialog.SPLIT -> SplitDialog(
+            documents = documents,
+            onDismiss = { activeDialog = null },
+            onSplitAfter = { id, page -> onSplit(id, page); activeDialog = null },
+            onSplitRanges = { id, expr -> onSplitRanges(id, expr); activeDialog = null },
+            onSplitIndividual = { id -> onSplitIndividual(id); activeDialog = null },
+            onSplitInterval = { id, step -> onSplitInterval(id, step); activeDialog = null }
+        )
         ActiveToolDialog.COMPRESS -> CompressDialog(documents, onDismiss = { activeDialog = null }, onConfirm = { id, q ->
             onCompress(id, q); activeDialog = null
         })
@@ -213,6 +236,15 @@ fun ToolsScreen(
         }
         ActiveToolDialog.OCR -> SingleDocPickerDialog("Recognize Text (OCR)", documents, { activeDialog = null }) { doc ->
             onRunOcr(doc.id); activeDialog = null
+        }
+        ActiveToolDialog.OCR_EDITOR -> SingleDocPickerDialog("Open OCR Text Editor", documents, { activeDialog = null }) { doc ->
+            onOpenOcrEditor(doc.id); activeDialog = null
+        }
+        ActiveToolDialog.WATERMARK -> SingleDocPickerDialog("Watermark Document", documents, { activeDialog = null }) { doc ->
+            onOpenWatermark(doc.id); activeDialog = null
+        }
+        ActiveToolDialog.PRINT -> SingleDocPickerDialog("Print PDF", documents, { activeDialog = null }) { doc ->
+            onPrintDocument(doc.id); activeDialog = null
         }
         null -> Unit
     }
@@ -380,7 +412,22 @@ private fun MergeDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, on
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Output name") }, singleLine = true)
-                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                    if (selected.size >= 2) {
+                        Text("Order (use arrows to reorder):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        selected.forEachIndexed { idx, id ->
+                            val doc = documents.firstOrNull { it.id == id } ?: return@forEachIndexed
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text("${idx + 1}. ${doc.title}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                IconButton(enabled = idx > 0, onClick = {
+                                    val tmp = selected[idx - 1]; selected[idx - 1] = selected[idx]; selected[idx] = tmp
+                                }) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp)) }
+                                IconButton(enabled = idx < selected.lastIndex, onClick = {
+                                    val tmp = selected[idx + 1]; selected[idx + 1] = selected[idx]; selected[idx] = tmp
+                                }) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp)) }
+                            }
+                        }
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
                         items(documents, key = { it.id }) { doc ->
                             val checked = doc.id in selected
                             Row(
@@ -406,10 +453,21 @@ private fun MergeDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, on
 }
 
 @Composable
-private fun SplitDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, onConfirm: (Long, Int) -> Unit) {
+private fun SplitDialog(
+    documents: List<ScanDocument>,
+    onDismiss: () -> Unit,
+    onSplitAfter: (Long, Int) -> Unit,
+    onSplitRanges: (Long, String) -> Unit,
+    onSplitIndividual: (Long) -> Unit,
+    onSplitInterval: (Long, Int) -> Unit
+) {
     val eligible = documents.filter { it.pageCount >= 2 }
     var chosen by remember { mutableStateOf(eligible.firstOrNull()) }
+    var mode by remember { mutableStateOf(0) } // 0=After, 1=Ranges, 2=Interval, 3=Individual
     var splitAfter by remember { mutableStateOf("1") }
+    var rangesInput by remember { mutableStateOf("1-2, 3-4") }
+    var intervalInput by remember { mutableStateOf("2") }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Split Document") },
@@ -422,20 +480,57 @@ private fun SplitDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, on
                     selectedId = chosen?.id,
                     onSelect = { chosen = it }
                 )
-                OutlinedTextField(
-                    value = splitAfter,
-                    onValueChange = { splitAfter = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Split after page # (1–${((chosen?.pageCount ?: 2) - 1).coerceAtLeast(1)})") },
-                    singleLine = true
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("After #", "Ranges", "Every N", "1 each").forEachIndexed { idx, label ->
+                        FilterChip(selected = mode == idx, onClick = { mode = idx }, label = { Text(label) })
+                    }
+                }
+                when (mode) {
+                    0 -> OutlinedTextField(
+                        value = splitAfter,
+                        onValueChange = { splitAfter = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Split after page # (1–${((chosen?.pageCount ?: 2) - 1).coerceAtLeast(1)})") },
+                        singleLine = true
+                    )
+                    1 -> OutlinedTextField(
+                        value = rangesInput,
+                        onValueChange = { rangesInput = it },
+                        label = { Text("Ranges (e.g. 1-2, 3-5)") },
+                        singleLine = true
+                    )
+                    2 -> OutlinedTextField(
+                        value = intervalInput,
+                        onValueChange = { intervalInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Pages per split PDF") },
+                        singleLine = true
+                    )
+                    3 -> Text(
+                        "Creates ${chosen?.pageCount ?: 0} separate single-page documents in your Library.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
-            val splitNum = splitAfter.toIntOrNull() ?: 0
-            val maxSplit = (chosen?.pageCount ?: 1) - 1
+            val target = chosen
+            val valid = when (mode) {
+                0 -> target != null && (splitAfter.toIntOrNull() ?: 0) in 1 until target.pageCount
+                1 -> target != null && rangesInput.isNotBlank()
+                2 -> target != null && (intervalInput.toIntOrNull() ?: 0) in 1 until target.pageCount
+                else -> target != null
+            }
             TextButton(
-                enabled = chosen != null && splitNum in 1..maxSplit,
-                onClick = { chosen?.let { onConfirm(it.id, splitNum) } }
+                enabled = valid,
+                onClick = {
+                    val doc = chosen ?: return@TextButton
+                    when (mode) {
+                        0 -> onSplitAfter(doc.id, splitAfter.toInt())
+                        1 -> onSplitRanges(doc.id, rangesInput)
+                        2 -> onSplitInterval(doc.id, intervalInput.toInt())
+                        3 -> onSplitIndividual(doc.id)
+                    }
+                }
             ) { Text("Split") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

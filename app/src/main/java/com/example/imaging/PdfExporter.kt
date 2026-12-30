@@ -57,7 +57,7 @@ object PdfExporter {
     ): Boolean = withContext(Dispatchers.IO) {
         if (pages.isEmpty()) return@withContext false
         val ordered = pages.sortedBy { it.orderIndex }
-        val encodedPages = mutableListOf<Triple<ByteArray, Int, Int>>() // jpegBytes, imgW, imgH
+        val encodedPages = mutableListOf<EncodedPdfPage>()
         val decorate = hasPageDecorations(options)
 
         for ((index, page) in ordered.withIndex()) {
@@ -73,7 +73,8 @@ object PdfExporter {
             try {
                 val baos = ByteArrayOutputStream()
                 finalBmp.compress(Bitmap.CompressFormat.JPEG, options.quality.coerceIn(35, 96), baos)
-                encodedPages.add(Triple(baos.toByteArray(), finalBmp.width, finalBmp.height))
+                val ocrLayer = if (options.searchableOcr) page.ocrText else ""
+                encodedPages.add(EncodedPdfPage(baos.toByteArray(), finalBmp.width, finalBmp.height, ocrLayer))
             } finally {
                 finalBmp.recycle()
             }
@@ -85,6 +86,13 @@ object PdfExporter {
         outputStream.flush()
         true
     }
+
+    private data class EncodedPdfPage(
+        val jpegBytes: ByteArray,
+        val imgW: Int,
+        val imgH: Int,
+        val ocrText: String
+    )
 
     private fun composeFormattedPage(
         source: Bitmap,
@@ -357,7 +365,7 @@ object PdfExporter {
      * Pure-Kotlin PDF 1.4 writer with optional 128-bit RC4 standard password encryption.
      */
     private fun buildPdfBytes(
-        pages: List<Triple<ByteArray, Int, Int>>,
+        pages: List<EncodedPdfPage>,
         options: ExportOptions,
         fullBleed: Boolean = false
     ): ByteArray {
@@ -366,14 +374,17 @@ object PdfExporter {
         val fileId = md5("Docify-${System.currentTimeMillis()}-${pages.size}".toByteArray(Charsets.ISO_8859_1))
 
         val encInfo = if (useEncryption) createRc4128Security(password, fileId) else null
+        val includeFont = pages.any { it.ocrText.isNotBlank() }
 
         // Object layout:
         // 1: Catalog
         // 2: Pages
         // Per page i (0..n-1): imgObj = 3 + i*3, contentObj = 4 + i*3, pageObj = 5 + i*3
-        // If encrypted: encryptObj = 3 + n*3
+        // Optional fontObj (Helvetica for invisible searchable OCR text layer): 3 + n*3
+        // Optional encryptObj: next sequential id
         val pageKids = (0 until pages.size).map { 5 + it * 3 }
         val objects = mutableListOf<Pair<Int, ByteArray>>()
+        val fontObjId = if (includeFont) 3 + pages.size * 3 else null
 
         fun addObj(id: Int, body: ByteArray) {
             objects.add(id to body)
@@ -384,7 +395,10 @@ object PdfExporter {
         addObj(2, "<< /Type /Pages /Kids [ $kidsStr ] /Count ${pages.size} >>".toByteArray(Charsets.ISO_8859_1))
 
         val margin = if (fullBleed) 0f else options.marginPt.coerceIn(0f, 72f)
-        pages.forEachIndexed { i, (jpegBytes, imgW, imgH) ->
+        pages.forEachIndexed { i, page ->
+            val jpegBytes = page.jpegBytes
+            val imgW = page.imgW
+            val imgH = page.imgH
             val imgId = 3 + i * 3
             val contentId = 4 + i * 3
             val pageId = 5 + i * 3
@@ -410,11 +424,38 @@ object PdfExporter {
             }.toByteArray()
             addObj(imgId, imgOut)
 
-            val rawContent = String.format(
-                java.util.Locale.US,
-                "q %.2f 0 0 %.2f %.2f %.2f cm /Im%d Do Q",
-                drawW, drawH, tx, ty, i
-            ).toByteArray(Charsets.ISO_8859_1)
+            val contentBuilder = StringBuilder()
+            contentBuilder.append(
+                String.format(
+                    java.util.Locale.US,
+                    "q %.2f 0 0 %.2f %.2f %.2f cm /Im%d Do Q",
+                    drawW, drawH, tx, ty, i
+                )
+            )
+            // Embed genuine invisible OCR text layer (3 Tr = invisible selectable/searchable text)
+            if (fontObjId != null && page.ocrText.isNotBlank()) {
+                val lines = page.ocrText
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                    .split('\n')
+                    .filter { it.isNotBlank() }
+                    .take(120)
+                if (lines.isNotEmpty()) {
+                    val lineStep = ((drawH * 0.92f) / lines.size.coerceAtLeast(1)).coerceIn(8f, 18f)
+                    val fontSize = (lineStep * 0.8f).coerceIn(6f, 14f)
+                    contentBuilder.append("\nBT /F1 ").append(String.format(java.util.Locale.US, "%.1f", fontSize)).append(" Tf 3 Tr ")
+                    lines.forEachIndexed { lineIdx, rawLine ->
+                        val pdfSafe = sanitizePdfText(rawLine.take(180))
+                        val ly = (ty + drawH - 18f - lineIdx * lineStep).coerceAtLeast(8f)
+                        val lx = (tx + 12f).coerceAtLeast(8f)
+                        contentBuilder.append(
+                            String.format(java.util.Locale.US, "1 0 0 1 %.1f %.1f Tm (%s) Tj ", lx, ly, pdfSafe)
+                        )
+                    }
+                    contentBuilder.append("ET")
+                }
+            }
+            val rawContent = contentBuilder.toString().toByteArray(Charsets.ISO_8859_1)
             val encContent = if (encInfo != null) rc4Crypt(objectKey(encInfo.encKey, contentId), rawContent) else rawContent
             val contentOut = ByteArrayOutputStream().apply {
                 write("<< /Length ${encContent.size} >>\nstream\n".toByteArray(Charsets.ISO_8859_1))
@@ -423,12 +464,17 @@ object PdfExporter {
             }.toByteArray()
             addObj(contentId, contentOut)
 
-            val pageDict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageW $pageH] /Resources << /XObject << /Im$i $imgId 0 R >> >> /Contents $contentId 0 R >>"
+            val fontRes = if (fontObjId != null) " /Font << /F1 $fontObjId 0 R >>" else ""
+            val pageDict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageW $pageH] /Resources << /XObject << /Im$i $imgId 0 R >>$fontRes >> /Contents $contentId 0 R >>"
             addObj(pageId, pageDict.toByteArray(Charsets.ISO_8859_1))
         }
 
+        if (fontObjId != null) {
+            addObj(fontObjId, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".toByteArray(Charsets.ISO_8859_1))
+        }
+
         val encryptObjId = if (encInfo != null) {
-            val id = 3 + pages.size * 3
+            val id = 3 + pages.size * 3 + (if (fontObjId != null) 1 else 0)
             val oHex = encInfo.ownerHash.toHex()
             val uHex = encInfo.userHash.toHex()
             val encDict = "<< /Filter /Standard /V 2 /R 3 /Length 128 /P ${encInfo.permissions} /O <$oHex> /U <$uHex> >>"
@@ -582,4 +628,18 @@ object PdfExporter {
     private fun md5(data: ByteArray): ByteArray = MessageDigest.getInstance("MD5").digest(data)
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02X".format(it) }
+
+    private fun sanitizePdfText(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '(' -> sb.append("\\(")
+                ')' -> sb.append("\\)")
+                in ' '..'~' -> sb.append(ch)
+                else -> if (ch.code in 0xA0..0xFF) sb.append(ch) else sb.append(' ')
+            }
+        }
+        return sb.toString()
+    }
 }

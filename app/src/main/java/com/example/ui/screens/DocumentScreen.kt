@@ -41,7 +41,12 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.AlertDialog
@@ -76,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.model.DocumentCategory
 import com.example.model.ScanDocument
 import com.example.model.ScanPage
 import com.example.model.formatByteSize
@@ -109,6 +115,12 @@ fun DocumentScreen(
     onDuplicatePage: (ScanPage) -> Unit,
     onMovePage: (Int, Int) -> Unit,
     onDeletePage: (ScanPage) -> Unit,
+    onOpenOcrEditor: () -> Unit = {},
+    onOpenWatermark: () -> Unit = {},
+    onPrintPdf: () -> Unit = {},
+    onMarkupPage: (ScanPage) -> Unit = {},
+    onSignPage: (ScanPage) -> Unit = {},
+    onSetCategory: (DocumentCategory) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -116,6 +128,7 @@ fun DocumentScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameInput by remember(document.title) { mutableStateOf(document.title) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
     var showOcrDialog by remember { mutableStateOf(false) }
     var pageToDelete by remember { mutableStateOf<ScanPage?>(null) }
 
@@ -177,6 +190,21 @@ fun DocumentScreen(
                                     onClick = { showMoreMenu = false; showRenameDialog = true }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Category: ${document.category.label}") },
+                                    leadingIcon = { Icon(Icons.Outlined.Label, null) },
+                                    onClick = { showMoreMenu = false; showCategoryDialog = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Add Watermark") },
+                                    leadingIcon = { Icon(Icons.Outlined.WaterDrop, null) },
+                                    onClick = { showMoreMenu = false; onOpenWatermark() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Print PDF") },
+                                    leadingIcon = { Icon(Icons.Outlined.Print, null) },
+                                    onClick = { showMoreMenu = false; onPrintPdf() }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Add from Gallery") },
                                     leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null) },
                                     onClick = { showMoreMenu = false; onAddPageGallery() }
@@ -226,9 +254,7 @@ fun DocumentScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                         OutlinedButton(
-                            onClick = {
-                                if (document.ocrText.isNotBlank()) showOcrDialog = true else onRunOcr()
-                            },
+                            onClick = onOpenOcrEditor,
                             enabled = !ocrRunning,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
@@ -236,7 +262,7 @@ fun DocumentScreen(
                         ) {
                             Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (ocrRunning) "Reading..." else if (document.ocrText.isNotBlank()) "View OCR" else "OCR Text")
+                            Text(if (ocrRunning) "Reading..." else if (document.ocrText.isNotBlank()) "Edit OCR" else "OCR Editor")
                         }
                         Button(
                             onClick = onOpenExportSheet,
@@ -331,16 +357,19 @@ fun DocumentScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 IconButton(onClick = { onEditPage(page) }) {
-                                    Icon(Icons.Outlined.Crop, contentDescription = "Crop or enhance", modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Crop, contentDescription = "Crop or enhance", modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(onClick = { onMarkupPage(page) }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Markup page", modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(onClick = { onSignPage(page) }) {
+                                    Icon(Icons.Outlined.Draw, contentDescription = "Sign page", modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = { onRotatePage(page) }) {
-                                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate", modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(onClick = { onDuplicatePage(page) }) {
-                                    Icon(Icons.Outlined.FileCopy, contentDescription = "Duplicate page", modifier = Modifier.size(20.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate", modifier = Modifier.size(19.dp))
                                 }
                                 IconButton(onClick = { pageToDelete = page }) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete page", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete page", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
@@ -425,6 +454,35 @@ fun DocumentScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { pageToDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showCategoryDialog = false },
+            title = { Text("Document Category") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DocumentCategory.entries.forEach { cat ->
+                        val selected = cat == document.category
+                        Surface(
+                            onClick = { onSetCategory(cat); showCategoryDialog = false },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = cat.label,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showCategoryDialog = false }) { Text("Close") } }
         )
     }
 }

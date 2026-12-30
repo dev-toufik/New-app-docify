@@ -67,12 +67,19 @@ import com.example.cloud.BackupSummaryStats
 import com.example.cloud.CloudDocumentSummary
 import com.example.cloud.GoogleSignInButton
 import com.example.data.DocifySettings
+import com.example.data.ScanRepository
+import com.example.model.ExportFormat
+import com.example.model.ExportResolution
 import com.example.model.ScanDocument
 import com.example.model.ScanFilter
 import com.example.model.ThemePreference
 import com.example.model.formatByteSize
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TrustTeal
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Slider
 import com.google.firebase.auth.FirebaseUser
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,9 +97,18 @@ fun SettingsScreen(
     onAppLockChange: (Boolean) -> Unit,
     onOpenBackup: () -> Unit,
     onClearLocalData: () -> Unit,
+    storageBreakdown: ScanRepository.StorageBreakdown = ScanRepository.StorageBreakdown(0, 0, 0, 0),
+    onClearTempCache: () -> Unit = {},
+    onDefaultScanQualityChange: (ExportResolution) -> Unit = {},
+    onDefaultImageFormatChange: (ExportFormat) -> Unit = {},
+    onDefaultPdfQualityChange: (Int) -> Unit = {},
+    onSearchableOcrChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmClearLocal by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().animateContentSize(),
@@ -241,6 +257,86 @@ fun SettingsScreen(
                             color = TrustTeal
                         )
                     }
+                    HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Text("Default Scan Quality", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExportResolution.entries.forEach { res ->
+                            FilterChip(
+                                selected = settings.defaultScanQuality == res,
+                                onClick = { onDefaultScanQualityChange(res) },
+                                label = { Text(res.label) },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                        }
+                    }
+                    Text("Default Image Export Format", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ExportFormat.JPG, ExportFormat.PNG, ExportFormat.WEBP).forEach { fmt ->
+                            FilterChip(
+                                selected = settings.defaultImageFormat == fmt,
+                                onClick = { onDefaultImageFormatChange(fmt) },
+                                label = { Text(fmt.name) },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                        }
+                    }
+                    Text("Default PDF Quality: ${settings.defaultPdfQuality}%", style = MaterialTheme.typography.labelLarge)
+                    Slider(
+                        value = settings.defaultPdfQuality.toFloat(),
+                        onValueChange = { onDefaultPdfQualityChange(it.toInt()) },
+                        valueRange = 40f..95f
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Searchable OCR layer in PDF", style = MaterialTheme.typography.titleSmall)
+                            Text("Embed invisible text so exported PDFs can be searched", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = settings.searchableOcrPdf, onCheckedChange = onSearchableOcrChange)
+                    }
+                }
+            }
+        }
+
+        // Storage Manager
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Storage Manager")
+                SettingsCard("Local Usage (${formatByteSize(storageBreakdown.totalBytes)})", Icons.Outlined.Storage) {
+                    Text("Scans: ${formatByteSize(storageBreakdown.scansBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Text("Signatures: ${formatByteSize(storageBreakdown.signaturesBytes)}", style = MaterialTheme.typography.bodySmall)
+                    Text("Exports & Temp Cache: ${formatByteSize(storageBreakdown.exportsBytes + storageBreakdown.tempCacheBytes)}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick = onClearTempCache,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Clear Temporary Files & Cache")
+                    }
+                }
+            }
+        }
+
+        // About & Legal
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("About Docify")
+                SettingsCard("Docify v1.0 · Free Edition", Icons.Outlined.Info) {
+                    Text(
+                        "100% free document scanner and PDF toolkit. No subscriptions, paywalls, or ads.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { showPrivacyDialog = true }) { Text("Privacy Policy") }
+                        TextButton(onClick = { showLicensesDialog = true }) { Text("Licenses") }
+                        TextButton(onClick = { showAboutDialog = true }) { Text("About") }
+                    }
                 }
             }
         }
@@ -272,6 +368,53 @@ fun SettingsScreen(
                 }) { Text("Delete All", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmClearLocal = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text("Privacy Policy") },
+            text = {
+                Text(
+                    "All scans, OCR recognition, image edits, signatures, watermarks, audio edits, and PDF exports run strictly on your device. " +
+                        "Documents never leave your phone unless you explicitly share them or opt into Google Sign-In cloud backup. " +
+                        "Sensitive ID cards are excluded from automatic backup.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showLicensesDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicensesDialog = false },
+            title = { Text("Open-Source Licenses") },
+            text = {
+                Text(
+                    "Docify uses:\n• Android Jetpack Compose & Material 3 (Apache 2.0)\n• CameraX & Room (Apache 2.0)\n" +
+                        "• Coil Image Loader (Apache 2.0)\n• Google ML Kit Text Recognition (On-Device)\n" +
+                        "• Firebase Auth & Firestore (Optional Backup)\n• Jetpack Credential Manager & Biometric",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showLicensesDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("About Docify") },
+            text = {
+                Text(
+                    "Docify — Scan. Clean. Save.\nVersion 1.0 (Free Edition)\n\n" +
+                        "A fast, private, completely free Android document scanner and PDF toolkit built with Kotlin & Jetpack Compose.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("Close") } }
         )
     }
 }

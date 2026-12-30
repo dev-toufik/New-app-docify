@@ -209,6 +209,21 @@ enum class DocType(val label: String) {
     }
 }
 
+enum class DocumentCategory(val label: String) {
+    OTHER("Other"),
+    IDENTITY("Identity"),
+    EDUCATION("Education"),
+    PERSONAL("Personal"),
+    BUSINESS("Business"),
+    FINANCE("Finance"),
+    NOTES("Notes");
+
+    companion object {
+        fun fromStored(raw: String): DocumentCategory =
+            entries.firstOrNull { it.name == raw || it.label.equals(raw, ignoreCase = true) } ?: OTHER
+    }
+}
+
 enum class ScanMode(val label: String) {
     DOCUMENT("Document"),
     QUICK_SCAN("Quick Scan"),
@@ -334,7 +349,8 @@ data class ExportOptions(
     val lineSpacing: Float = 1.25f,
     val textColorHex: Long = 0xFF102220L,
     val customWidthPt: Int = 595,
-    val customHeightPt: Int = 760
+    val customHeightPt: Int = 760,
+    val searchableOcr: Boolean = true
 )
 
 data class ScanFolder(
@@ -360,6 +376,7 @@ data class ScanPage(
     val rotationDegrees: Int = 0,
     val sideLabel: String = "NONE",
     val ocrText: String = "",
+    val isBookmarked: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -370,6 +387,7 @@ data class ScanDocument(
     val isFavorite: Boolean = false,
     val isSensitive: Boolean = false,
     val docType: DocType = DocType.DOCUMENT,
+    val category: DocumentCategory = DocumentCategory.OTHER,
     val ocrText: String = "",
     val cloudDocId: String? = null,
     val lastBackedUpAt: Long? = null,

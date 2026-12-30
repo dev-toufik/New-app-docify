@@ -16,6 +16,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "folders")
@@ -34,6 +36,7 @@ data class DocumentEntity(
     val isFavorite: Boolean = false,
     val isSensitive: Boolean = false,
     val docType: String = "DOCUMENT",
+    val category: String = "OTHER",
     val ocrText: String = "",
     val cloudDocId: String? = null,
     val lastBackedUpAt: Long? = null,
@@ -76,6 +79,7 @@ data class PageEntity(
     val rotationDegrees: Int = 0,
     val sideLabel: String = "NONE",
     val ocrText: String = "",
+    val isBookmarked: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -174,8 +178,14 @@ interface ScanDao {
     @Query("UPDATE documents SET ocrText = :ocrText, updatedAt = :updatedAt WHERE id = :documentId")
     suspend fun updateDocumentOcrText(documentId: Long, ocrText: String, updatedAt: Long)
 
+    @Query("UPDATE documents SET category = :category, updatedAt = :updatedAt WHERE id = :documentId")
+    suspend fun updateDocumentCategory(documentId: Long, category: String, updatedAt: Long)
+
     @Query("UPDATE pages SET ocrText = :ocrText WHERE id = :pageId")
     suspend fun updatePageOcrText(pageId: Long, ocrText: String)
+
+    @Query("UPDATE pages SET isBookmarked = :bookmarked WHERE id = :pageId")
+    suspend fun updatePageBookmarked(pageId: Long, bookmarked: Boolean)
 
     @Query("UPDATE documents SET cloudDocId = :cloudDocId, lastBackedUpAt = :backedUpAt, backupHash = :hash WHERE id = :documentId")
     suspend fun updateDocumentBackupState(documentId: Long, cloudDocId: String?, backedUpAt: Long?, hash: String?)
@@ -212,13 +222,20 @@ interface ScanDao {
 
 @Database(
     entities = [FolderEntity::class, DocumentEntity::class, PageEntity::class, DraftEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class FolioDatabase : RoomDatabase() {
     abstract fun scanDao(): ScanDao
 
     companion object {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN category TEXT NOT NULL DEFAULT 'OTHER'")
+                db.execSQL("ALTER TABLE pages ADD COLUMN isBookmarked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: FolioDatabase? = null
 
@@ -229,7 +246,7 @@ abstract class FolioDatabase : RoomDatabase() {
                     FolioDatabase::class.java,
                     "folio_scans.db"
                 )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_2_3)
                     .build().also { instance = it }
             }
         }

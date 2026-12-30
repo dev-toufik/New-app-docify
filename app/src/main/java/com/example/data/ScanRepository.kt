@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.model.CropQuad
 import com.example.model.DocType
+import com.example.model.DocumentCategory
 import com.example.model.DraftState
 import com.example.model.NormPoint
 import com.example.model.ScanDocument
@@ -146,6 +147,14 @@ class ScanRepository(
         dao.setDocumentFavorite(documentId, favorite, System.currentTimeMillis())
     }
 
+    suspend fun setDocumentCategory(documentId: Long, category: DocumentCategory) = withContext(Dispatchers.IO) {
+        dao.updateDocumentCategory(documentId, category.name, System.currentTimeMillis())
+    }
+
+    suspend fun setPageBookmarked(pageId: Long, bookmarked: Boolean) = withContext(Dispatchers.IO) {
+        dao.updatePageBookmarked(pageId, bookmarked)
+    }
+
     suspend fun saveNewOrUpdatedPage(
         documentId: Long?,
         existingPageId: Long?,
@@ -210,6 +219,7 @@ class ScanRepository(
                     rotationDegrees = ((rotationDegrees % 360) + 360) % 360,
                     sideLabel = existing?.sideLabel ?: sideLabel,
                     ocrText = existing?.ocrText ?: "",
+                    isBookmarked = existing?.isBookmarked ?: false,
                     createdAt = existing?.createdAt ?: now
                 )
             )
@@ -472,6 +482,7 @@ class ScanRepository(
                 rotationDegrees = ((newRotation % 360) + 360) % 360,
                 sideLabel = page.sideLabel,
                 ocrText = page.ocrText,
+                isBookmarked = page.isBookmarked,
                 createdAt = page.createdAt
             )
         )
@@ -518,6 +529,37 @@ class ScanRepository(
         exportsDir.mkdirs()
     }
 
+    data class StorageBreakdown(
+        val scansBytes: Long,
+        val exportsBytes: Long,
+        val tempCacheBytes: Long,
+        val signaturesBytes: Long
+    ) {
+        val totalBytes: Long get() = scansBytes + exportsBytes + tempCacheBytes + signaturesBytes
+    }
+
+    suspend fun getStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+        fun dirSize(dir: File): Long = if (dir.exists()) dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+        val sigDir = File(appContext.filesDir, "signatures")
+        StorageBreakdown(
+            scansBytes = dirSize(scansRootDir),
+            exportsBytes = dirSize(exportsDir),
+            tempCacheBytes = dirSize(stagingDir) + (appContext.cacheDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L),
+            signaturesBytes = dirSize(sigDir)
+        )
+    }
+
+    suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
+        val before = getStorageBreakdown()
+        stagingDir.deleteRecursively()
+        stagingDir.mkdirs()
+        exportsDir.deleteRecursively()
+        exportsDir.mkdirs()
+        appContext.cacheDir.listFiles()?.filter { it.isFile }?.forEach { runCatching { it.delete() } }
+        val after = getStorageBreakdown()
+        (before.tempCacheBytes + before.exportsBytes) - (after.tempCacheBytes + after.exportsBytes)
+    }
+
     private fun copyOrKeep(src: File, dest: File) {
         if (src.absolutePath == dest.absolutePath || !src.exists()) return
         dest.parentFile?.mkdirs()
@@ -551,6 +593,7 @@ class ScanRepository(
         isFavorite = document.isFavorite,
         isSensitive = document.isSensitive,
         docType = DocType.fromStored(document.docType),
+        category = DocumentCategory.fromStored(document.category),
         ocrText = document.ocrText,
         cloudDocId = document.cloudDocId,
         lastBackedUpAt = document.lastBackedUpAt,
@@ -578,6 +621,7 @@ class ScanRepository(
         rotationDegrees = rotationDegrees,
         sideLabel = sideLabel,
         ocrText = ocrText,
+        isBookmarked = isBookmarked,
         createdAt = createdAt
     )
 }
