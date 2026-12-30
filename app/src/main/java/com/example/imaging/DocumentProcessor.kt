@@ -274,25 +274,28 @@ object DocumentProcessor {
         showBorder: Boolean = true,
         customWidthPx: Int = 1240,
         customHeightPx: Int = 1754,
-        outputFile: File
+        outputFile: File,
+        saveAsPng: Boolean = false
     ): Boolean = withContext(Dispatchers.Default) {
-        val front = decodeBitmap(frontPath, maxDimension = 1400) ?: return@withContext false
-        val back = backPath?.let { decodeBitmap(it, maxDimension = 1400) }
+        val front = decodeBitmap(frontPath, maxDimension = 1600) ?: return@withContext false
+        val back = backPath?.let { decodeBitmap(it, maxDimension = 1600) }
         try {
             val canvasW: Int
             val canvasH: Int
             when (layout) {
+                // Mode B: True A4 Portrait (595 x 842 pt ratio)
                 IdCardLayout.SINGLE_A4 -> { canvasW = 1240; canvasH = 1754 }
+                // Mode A: True A4 Landscape (842 x 595 pt ratio) — front left, back right centered
+                IdCardLayout.HORIZONTAL -> { canvasW = 1754; canvasH = 1240 }
                 IdCardLayout.SINGLE_A5 -> { canvasW = 874; canvasH = 1240 }
-                IdCardLayout.HORIZONTAL -> { canvasW = 1754; canvasH = 1000 }
-                IdCardLayout.VERTICAL_STACK -> { canvasW = 1040; canvasH = 1360 }
+                IdCardLayout.VERTICAL_STACK -> { canvasW = 1040; canvasH = 1480 }
                 IdCardLayout.CUSTOM -> {
                     canvasW = customWidthPx.coerceIn(600, 2400)
                     canvasH = customHeightPx.coerceIn(600, 2600)
                 }
                 IdCardLayout.SEPARATE_PAGES -> {
-                    saveJpeg(front, outputFile, quality = 92)
-                    return@withContext true
+                    if (saveAsPng) savePng(front, outputFile) else saveJpeg(front, outputFile, quality = 94)
+                    return@withContext outputFile.exists() && outputFile.length() > 0L
                 }
             }
 
@@ -302,32 +305,51 @@ object DocumentProcessor {
 
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val borderPaint = if (showBorder) Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(203, 219, 215)
+                color = Color.rgb(203, 213, 225)
                 style = Paint.Style.STROKE
                 strokeWidth = 3f
             } else null
 
-            val pad = marginPx.coerceIn(16, 200).toFloat()
-            val gap = spacingPx.coerceIn(12, 180).toFloat()
+            val pad = marginPx.coerceIn(24, 200).toFloat()
+            val gap = spacingPx.coerceIn(16, 180).toFloat()
             val scaleFactor = cardScale.coerceIn(0.45f, 1.0f)
 
             if (layout == IdCardLayout.HORIZONTAL && back != null) {
                 val availW = (canvasW - pad * 2f - gap) * 0.5f
                 val availH = canvasH - pad * 2f
-                drawFitCentered(canvas, front, RectF(pad, pad, pad + availW, pad + availH), scaleFactor, paint, borderPaint)
-                drawFitCentered(canvas, back, RectF(pad + availW + gap, pad, canvasW - pad, pad + availH), scaleFactor, paint, borderPaint)
+                // Compute a unified proportional height so Front and Back look aligned & balanced
+                val targetH = min(availH, min(availW * (front.height.toFloat() / front.width), availW * (back.height.toFloat() / back.width))) * scaleFactor
+                val topY = (canvasH - targetH) * 0.5f
+                val leftSlot = RectF(pad, topY, pad + availW, topY + targetH)
+                val rightSlot = RectF(pad + availW + gap, topY, canvasW - pad, topY + targetH)
+                drawFitCentered(canvas, front, leftSlot, 1.0f, paint, borderPaint)
+                drawFitCentered(canvas, back, rightSlot, 1.0f, paint, borderPaint)
             } else if (back != null) {
                 val availW = canvasW - pad * 2f
                 val slotH = (canvasH - pad * 2f - gap) * 0.5f
                 val topRect = RectF(pad, pad, pad + availW, pad + slotH)
                 val botRect = RectF(pad, pad + slotH + gap, pad + availW, pad + slotH * 2f + gap)
-                drawFitCentered(canvas, front, topRect, scaleFactor, paint, borderPaint)
-                drawFitCentered(canvas, back, botRect, scaleFactor, paint, borderPaint)
+                // Fit both inside their slots while vertically centering the pair on A4 paper
+                val fScale = min(availW / front.width, slotH / front.height) * scaleFactor
+                val bScale = min(availW / back.width, slotH / back.height) * scaleFactor
+                val fh = front.height * fScale
+                val bh = back.height * bScale
+                val totalH = fh + gap + bh
+                val startY = (canvasH - totalH) * 0.5f
+                val topCentered = RectF(pad, startY, pad + availW, startY + fh)
+                val botCentered = RectF(pad, startY + fh + gap, pad + availW, startY + fh + gap + bh)
+                if (startY >= pad * 0.5f) {
+                    drawFitCentered(canvas, front, topCentered, 1.0f, paint, borderPaint)
+                    drawFitCentered(canvas, back, botCentered, 1.0f, paint, borderPaint)
+                } else {
+                    drawFitCentered(canvas, front, topRect, scaleFactor, paint, borderPaint)
+                    drawFitCentered(canvas, back, botRect, scaleFactor, paint, borderPaint)
+                }
             } else {
                 drawFitCentered(canvas, front, RectF(pad, pad, canvasW - pad, canvasH - pad), scaleFactor, paint, borderPaint)
             }
 
-            saveJpeg(sheet, outputFile, quality = 92)
+            if (saveAsPng) savePng(sheet, outputFile) else saveJpeg(sheet, outputFile, quality = 94)
             sheet.recycle()
             outputFile.exists() && outputFile.length() > 0L
         } catch (t: Throwable) {
@@ -354,7 +376,7 @@ object DocumentProcessor {
         val top = bounds.top + (bounds.height() - h) * 0.5f
         val dst = RectF(left, top, left + w, top + h)
         canvas.drawBitmap(bmp, null, dst, paint)
-        borderPaint?.let { canvas.drawRoundRect(dst, 12f, 12f, it) }
+        borderPaint?.let { canvas.drawRoundRect(dst, 10f, 10f, it) }
     }
 
     suspend fun splitBookSpread(

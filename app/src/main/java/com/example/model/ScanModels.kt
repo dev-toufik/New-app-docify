@@ -242,13 +242,49 @@ enum class IdCardType(val label: String, val aspectRatio: Float = 1.586f) {
 }
 
 enum class IdCardLayout(val label: String, val description: String) {
-    SINGLE_A4("One A4 Page (Stacked)", "Front & back vertically stacked with crisp margins"),
-    SINGLE_A5("One A5 Page", "Compact A5 print sheet with both sides centered"),
-    HORIZONTAL("Horizontal Side-by-Side", "Front & back placed left-to-right on one page"),
-    VERTICAL_STACK("Vertical Compact", "Tightly stacked white sheet matching card width"),
-    SEPARATE_PAGES("Two Separate Pages", "Front as page 1 and Back as page 2"),
+    HORIZONTAL("One A4 Page — Side by Side", "Front on left, Back on right on one landscape A4 PDF page"),
+    SINGLE_A4("One A4 Page — Vertical", "Front on top, Back below on one portrait A4 PDF page"),
+    SEPARATE_PAGES("Separate PDF Pages", "Front on Page 1, Back on Page 2 (2-page PDF)"),
+    SINGLE_A5("One A5 Page — Vertical", "Compact A5 sheet with both sides centered"),
+    VERTICAL_STACK("Vertical Compact Sheet", "Tightly stacked sheet matching card width"),
     CUSTOM("Custom Sheet", "Adjustable spacing, margins, scale, and card border")
 }
+
+enum class PdfPageLayout(val label: String, val description: String) {
+    ONE_PER_PAGE("1 per Page", "Each image on its own PDF page"),
+    TWO_SIDE_BY_SIDE("2 Side-by-Side", "Front left, Back right on one page"),
+    TWO_VERTICAL("2 Vertical", "Front top, Back bottom on one page"),
+    GRID_FOUR("4-Up Grid", "Up to 4 images arranged per page")
+}
+
+enum class GalleryItemRole(val label: String) {
+    NONE("Page"),
+    FRONT("Front"),
+    BACK("Back")
+}
+
+data class GalleryPickedItem(
+    val id: String,
+    val rawPath: String,
+    val displayPath: String,
+    val role: GalleryItemRole = GalleryItemRole.NONE,
+    val rotationDegrees: Int = 0,
+    val quad: CropQuad = CropQuad.full(),
+    val filter: ScanFilter = ScanFilter.ORIGINAL
+)
+
+data class GalleryComposeSession(
+    val items: List<GalleryPickedItem> = emptyList(),
+    val title: String = "Scanned Document",
+    val layout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE,
+    val pageSize: PdfPageSize = PdfPageSize.A4,
+    val orientation: PageOrientation = PageOrientation.PORTRAIT,
+    val showBorder: Boolean = true,
+    val marginPt: Float = 24f,
+    val spacingPt: Float = 16f,
+    val targetDocumentId: Long? = null,
+    val isIdDocument: Boolean = false
+)
 
 enum class ExportFormat(val label: String, val extension: String, val mimeType: String) {
     PDF("PDF Document", "pdf", "application/pdf"),
@@ -347,10 +383,12 @@ data class ExportOptions(
     val fontBold: Boolean = false,
     val textAlign: PdfTextAlign = PdfTextAlign.LEFT,
     val lineSpacing: Float = 1.25f,
-    val textColorHex: Long = 0xFF102220L,
+    val textColorHex: Long = 0xFF202B3CL,
     val customWidthPt: Int = 595,
     val customHeightPt: Int = 760,
-    val searchableOcr: Boolean = true
+    val searchableOcr: Boolean = true,
+    val pageLayout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE,
+    val itemSpacingPt: Float = 18f
 )
 
 data class ScanFolder(
@@ -438,14 +476,14 @@ data class IdCardSession(
     val frontRawPath: String? = null,
     val frontProcessedPath: String? = null,
     val frontQuad: CropQuad = CropQuad.defaultInset(0.08f),
-    val frontFilter: ScanFilter = ScanFilter.MAGIC_COLOR,
+    val frontFilter: ScanFilter = ScanFilter.ORIGINAL,
     val frontRotation: Int = 0,
     val backRawPath: String? = null,
     val backProcessedPath: String? = null,
     val backQuad: CropQuad = CropQuad.defaultInset(0.08f),
-    val backFilter: ScanFilter = ScanFilter.MAGIC_COLOR,
+    val backFilter: ScanFilter = ScanFilter.ORIGINAL,
     val backRotation: Int = 0,
-    val layout: IdCardLayout = IdCardLayout.SINGLE_A4,
+    val layout: IdCardLayout = IdCardLayout.HORIZONTAL,
     val marginDp: Int = 36,
     val spacingDp: Int = 24,
     val cardScale: Float = 0.92f,

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -65,6 +66,7 @@ import com.example.model.ExportFormat
 import com.example.model.ExportOptions
 import com.example.model.ExportResolution
 import com.example.model.PageOrientation
+import com.example.model.PdfPageLayout
 import com.example.model.PdfPageSize
 import com.example.model.PdfTextAlign
 import com.example.ui.theme.GlassCard
@@ -72,11 +74,11 @@ import com.example.ui.theme.LocalLiquidGlass
 import java.util.Locale
 
 private val textSwatches = listOf(
-    0xFF0F172AL,
-    0xFF2563EBL,
-    0xFF1E3A8AL,
+    0xFF202B3CL,
+    0xFF315A8CL,
+    0xFF1E3A5FL,
     0xFF991B1BL,
-    0xFF475569L
+    0xFF64748BL
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -84,6 +86,7 @@ private val textSwatches = listOf(
 fun ExportSheet(
     options: ExportOptions,
     onOptionsChange: (ExportOptions) -> Unit,
+    onPreviewPdf: ((ExportOptions) -> Unit)? = null,
     onSaveToDevice: (ExportOptions) -> Unit,
     onShare: (ExportOptions) -> Unit,
     onDismiss: () -> Unit
@@ -135,6 +138,17 @@ fun ExportSheet(
 
             // PDF-specific controls
             if (options.format == ExportFormat.PDF) {
+                Text("Page Layout", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PdfPageLayout.entries.forEach { layout ->
+                        FilterChip(
+                            selected = options.pageLayout == layout,
+                            onClick = { onOptionsChange(options.copy(pageLayout = layout)) },
+                            label = { Text(layout.label) },
+                            modifier = Modifier.testTag("export_layout_${layout.name.lowercase()}")
+                        )
+                    }
+                }
                 Text("Page Size", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PdfPageSize.entries.forEach { size ->
@@ -217,7 +231,7 @@ fun ExportSheet(
                                 .background(Color.White)
                                 .border(
                                     width = if (options.borderEnabled) 2.dp else 1.dp,
-                                    color = if (options.borderEnabled) Color(0xFF2563EB) else Color(0xFFCBD5E1),
+                                    color = if (options.borderEnabled) Color(0xFF315A8C) else Color(0xFFCBD5E1),
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .padding((options.marginPt / 4f).coerceIn(3f, 16f).dp)
@@ -262,7 +276,7 @@ fun ExportSheet(
                                     Text(
                                         text = "Page 1 of N",
                                         fontSize = 6.sp,
-                                        color = Color(0xFF64748B),
+                                        color = Color(0xFF687586),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                                     )
@@ -271,7 +285,7 @@ fun ExportSheet(
                             if (options.watermarkText.isNotBlank()) {
                                 Text(
                                     text = options.watermarkText,
-                                    color = Color(0xFF2563EB).copy(alpha = 0.25f),
+                                    color = Color(0xFF315A8C).copy(alpha = 0.25f),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
                                     maxLines = 1,
@@ -429,6 +443,17 @@ fun ExportSheet(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+            if (options.format == ExportFormat.PDF && onPreviewPdf != null) {
+                OutlinedButton(
+                    onClick = { onPreviewPdf(options) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("export_preview_pdf_button")
+                ) {
+                    Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Preview Final PDF")
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = { onShare(options) },

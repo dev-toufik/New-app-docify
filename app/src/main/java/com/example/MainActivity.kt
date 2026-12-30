@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,8 +82,10 @@ import com.example.ui.screens.CropScreen
 import com.example.ui.screens.DocumentScreen
 import com.example.ui.screens.EnhanceScreen
 import com.example.ui.screens.ExportSheet
+import com.example.imaging.MlKitDocumentScannerHelper
 import com.example.ui.screens.FileCompressorScreen
 import com.example.ui.screens.FileConverterScreen
+import com.example.ui.screens.GalleryComposerScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IdCardPreviewScreen
 import com.example.ui.screens.IdCardSetupScreen
@@ -91,6 +94,7 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MarkupScreen
 import com.example.ui.screens.OcrEditorScreen
 import com.example.ui.screens.PagePreviewScreen
+import com.example.ui.screens.PdfPreviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SignatureScreen
 import com.example.ui.screens.ToolsScreen
@@ -259,6 +263,8 @@ private fun DocifyAppRoot(
     val isGridView by viewModel.isGridView.collectAsStateWithLifecycle()
     val pendingEdit by viewModel.pendingEdit.collectAsStateWithLifecycle()
     val idCardSession by viewModel.idCardSession.collectAsStateWithLifecycle()
+    val gallerySession by viewModel.gallerySession.collectAsStateWithLifecycle()
+    val pdfPreviewState by viewModel.pdfPreviewState.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
     val processingLabel by viewModel.processingLabel.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
@@ -300,6 +306,21 @@ private fun DocifyAppRoot(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.onPdfPickedForImport(uri)
+    }
+
+    val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uris = MlKitDocumentScannerHelper.extractScannedImageUris(result.data)
+            if (uris.isNotEmpty()) {
+                viewModel.onMlKitPagesScanned(
+                    uris = uris,
+                    forIdCard = viewModel.pendingMlKitForIdCard,
+                    targetDocumentId = viewModel.pendingMlKitTargetDocId
+                )
+            }
+        }
     }
 
     val saveFileLauncher = rememberLauncherForActivityResult(
@@ -363,6 +384,37 @@ private fun DocifyAppRoot(
                 is UiEvent.LaunchPdfImportPicker -> {
                     pdfImportLauncher.launch(arrayOf("application/pdf"))
                 }
+                is UiEvent.LaunchMlKitScanner -> {
+                    val hostActivity = context as? Activity
+                    if (hostActivity == null) {
+                        viewModel.startCameraScan(
+                            mode = if (event.forIdCard) ScanMode.ID_CARD else ScanMode.DOCUMENT,
+                            targetDocumentId = event.targetDocumentId
+                        )
+                    } else {
+                        MlKitDocumentScannerHelper.requestScannerIntent(
+                            activity = hostActivity,
+                            pageLimit = event.pageLimit,
+                            galleryImportAllowed = true,
+                            onReady = { sender ->
+                                runCatching {
+                                    mlKitScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                }.onFailure {
+                                    viewModel.startCameraScan(
+                                        mode = if (event.forIdCard) ScanMode.ID_CARD else ScanMode.DOCUMENT,
+                                        targetDocumentId = event.targetDocumentId
+                                    )
+                                }
+                            },
+                            onUnavailable = {
+                                viewModel.startCameraScan(
+                                    mode = if (event.forIdCard) ScanMode.ID_CARD else ScanMode.DOCUMENT,
+                                    targetDocumentId = event.targetDocumentId
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -382,6 +434,8 @@ private fun DocifyAppRoot(
         is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> 11
         is ScreenRoute.IdCardSetup -> 12
         is ScreenRoute.IdCardPreview -> 13
+        is ScreenRoute.GalleryCompose -> 13
+        is ScreenRoute.PdfPreview -> 19
         is ScreenRoute.Document -> 14
         is ScreenRoute.PagePreview -> 15
         is ScreenRoute.OcrEditor -> 16
@@ -433,7 +487,7 @@ private fun DocifyAppRoot(
                         lastBackupAt = settings.lastBackupAt,
                         onSearchChange = viewModel::onSearchQueryChange,
                         onToggleGridView = viewModel::toggleGridView,
-                        onScanDocument = { viewModel.startCameraScan(ScanMode.DOCUMENT) },
+                        onScanDocument = { viewModel.startSmartScanner(ScanMode.DOCUMENT) },
                         onQuickScan = { viewModel.startCameraScan(ScanMode.QUICK_SCAN) },
                         onIdCardScan = viewModel::startIdCardWorkflow,
                         onBookScan = { viewModel.startCameraScan(ScanMode.BOOK) },
@@ -648,6 +702,7 @@ private fun DocifyAppRoot(
                         onCropBack = { viewModel.editIdCardSide(isBack = true) },
                         onRotateFront = { viewModel.rotateIdCardSide(isBack = false, deltaDegrees = 90) },
                         onRotateBack = { viewModel.rotateIdCardSide(isBack = true, deltaDegrees = 90) },
+                        onImportFromGallery = viewModel::requestIdCardGalleryImport,
                         onPreviewCombined = viewModel::openIdCardPreview,
                         onBack = viewModel::goBackFromSubScreen
                     )
@@ -666,10 +721,50 @@ private fun DocifyAppRoot(
                         onCropBack = { viewModel.editIdCardSide(isBack = true) },
                         onRotateFront = { viewModel.rotateIdCardSide(isBack = false, deltaDegrees = 90) },
                         onRotateBack = { viewModel.rotateIdCardSide(isBack = true, deltaDegrees = 90) },
+                        onPreviewPdf = { title -> viewModel.previewIdCardPdf(title) },
                         onSave = { title -> viewModel.saveIdCardDocument(title) },
+                        onSaveCombinedImage = { title, asPng -> viewModel.saveIdCardCombinedImage(title, asPng) },
                         onSaveSeparately = { title -> viewModel.saveIdCardSeparateOriginals(title) },
                         onBack = viewModel::goBackFromSubScreen
                     )
+
+                    is ScreenRoute.GalleryCompose -> GalleryComposerScreen(
+                        session = gallerySession,
+                        onTitleChange = viewModel::updateGalleryTitle,
+                        onLayoutChange = viewModel::updateGalleryLayout,
+                        onPageSizeChange = viewModel::updateGalleryPageSize,
+                        onBorderToggle = viewModel::toggleGalleryBorder,
+                        onMoveItem = viewModel::moveGalleryItem,
+                        onRemoveItem = viewModel::removeGalleryItem,
+                        onRotateItem = viewModel::rotateGalleryItem,
+                        onCropItem = viewModel::editGalleryItemCrop,
+                        onSetItemRole = viewModel::setGalleryItemRole,
+                        onSwapFrontBack = viewModel::swapGalleryFrontBack,
+                        onAddMore = viewModel::requestAddMoreGalleryImages,
+                        onPreviewPdf = viewModel::previewGalleryPdf,
+                        onSaveDocument = viewModel::saveGalleryComposedDocument,
+                        onSaveCombinedImage = viewModel::saveGalleryCombinedImage,
+                        onSaveSeparateOriginals = viewModel::saveGallerySeparateOriginals,
+                        onBack = viewModel::goBackFromSubScreen
+                    )
+
+                    is ScreenRoute.PdfPreview -> {
+                        val preview = pdfPreviewState
+                        if (preview != null) {
+                            PdfPreviewScreen(
+                                pdfFile = preview.pdfFile,
+                                title = preview.title,
+                                layoutLabel = preview.layoutLabel,
+                                onSavePdf = viewModel::saveCurrentPreviewPdf,
+                                onSharePdf = viewModel::shareCurrentPreviewPdf,
+                                onExportJpg = { viewModel.exportCurrentPreviewAsImage(asPng = false) },
+                                onExportPng = { viewModel.exportCurrentPreviewAsImage(asPng = true) },
+                                onBack = viewModel::goBackFromSubScreen
+                            )
+                        } else {
+                            LaunchedEffect(Unit) { viewModel.goBackFromSubScreen() }
+                        }
+                    }
 
                     is ScreenRoute.Document -> {
                         val doc = allDocs.firstOrNull { it.id == current.documentId }
@@ -807,7 +902,7 @@ private fun DocifyAppRoot(
                 LiquidGlassFab(
                     icon = Icons.Outlined.DocumentScanner,
                     contentDescription = "Scan Document",
-                    onClick = { viewModel.startCameraScan(ScanMode.DOCUMENT) }
+                    onClick = { viewModel.startSmartScanner(ScanMode.DOCUMENT) }
                 )
             }
 
@@ -857,6 +952,7 @@ private fun DocifyAppRoot(
                 ExportSheet(
                     options = exportOptions,
                     onOptionsChange = viewModel::updateExportOptions,
+                    onPreviewPdf = { opts -> viewModel.previewExportPdf(targetDocId, opts) },
                     onSaveToDevice = { opts -> viewModel.requestSaveExportToDevice(targetDocId, opts) },
                     onShare = { opts -> viewModel.shareExport(targetDocId, opts) },
                     onDismiss = viewModel::dismissExportSheet

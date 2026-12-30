@@ -31,12 +31,18 @@ import com.example.model.DraftState
 import com.example.model.ExportFormat
 import com.example.model.ExportOptions
 import com.example.model.ExportResolution
+import com.example.model.GalleryComposeSession
+import com.example.model.GalleryItemRole
+import com.example.model.GalleryPickedItem
 import com.example.model.IdCardLayout
 import com.example.model.IdCardSession
 import com.example.model.IdCardType
 import com.example.model.ImageAdjustments
 import com.example.model.LibraryTab
 import com.example.model.NormPoint
+import com.example.model.PageOrientation
+import com.example.model.PdfPageLayout
+import com.example.model.PdfPageSize
 import com.example.model.PendingPageEdit
 import com.example.model.ScanDocument
 import com.example.model.ScanFilter
@@ -45,6 +51,7 @@ import com.example.model.ScanMode
 import com.example.model.ScanPage
 import com.example.model.SortOption
 import com.example.model.ThemePreference
+import java.util.UUID
 import com.example.model.formatByteSize
 import com.example.model.sanitizeFileStem
 import com.example.ui.screens.DocumentWatermarkRequest
@@ -85,6 +92,8 @@ sealed interface ScreenRoute {
     data object Enhance : ScreenRoute
     data object IdCardSetup : ScreenRoute
     data object IdCardPreview : ScreenRoute
+    data object GalleryCompose : ScreenRoute
+    data object PdfPreview : ScreenRoute
     data class Document(val documentId: Long) : ScreenRoute
     data class PagePreview(val documentId: Long, val initialPageIndex: Int) : ScreenRoute
     data class OcrEditor(val documentId: Long) : ScreenRoute
@@ -92,6 +101,14 @@ sealed interface ScreenRoute {
     data class Markup(val documentId: Long, val pageId: Long) : ScreenRoute
     data class Watermark(val documentId: Long) : ScreenRoute
 }
+
+data class PdfPreviewState(
+    val pdfFile: File,
+    val title: String,
+    val layoutLabel: String,
+    val returnRoute: ScreenRoute,
+    val pageLayout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE
+)
 
 sealed interface UiEvent {
     data class ShowMessage(val message: String) : UiEvent
@@ -102,6 +119,7 @@ sealed interface UiEvent {
     data object LaunchGalleryPicker : UiEvent
     data object LaunchImagesToPdfPicker : UiEvent
     data object LaunchPdfImportPicker : UiEvent
+    data class LaunchMlKitScanner(val pageLimit: Int, val forIdCard: Boolean, val targetDocumentId: Long?) : UiEvent
 }
 
 data class DocumentUndoSnapshot(
@@ -139,6 +157,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     val storageBreakdown: StateFlow<ScanRepository.StorageBreakdown> = _storageBreakdown.asStateFlow()
 
     var pendingGalleryDocId: Long? = null
+    var pendingGalleryItemId: String? = null
+    var pendingGalleryAppend: Boolean = false
+    var pendingGalleryForIdCard: Boolean = false
+    var pendingMlKitForIdCard: Boolean = false
+    var pendingMlKitTargetDocId: Long? = null
     var pendingSaveDocId: Long = -1L
 
     init {
@@ -183,6 +206,12 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _idCardSession = MutableStateFlow(IdCardSession())
     val idCardSession: StateFlow<IdCardSession> = _idCardSession.asStateFlow()
+
+    private val _gallerySession = MutableStateFlow(GalleryComposeSession())
+    val gallerySession: StateFlow<GalleryComposeSession> = _gallerySession.asStateFlow()
+
+    private val _pdfPreviewState = MutableStateFlow<PdfPreviewState?>(null)
+    val pdfPreviewState: StateFlow<PdfPreviewState?> = _pdfPreviewState.asStateFlow()
 
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
@@ -300,6 +329,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             is ScreenRoute.SignatureStudio -> current.documentId?.let { ScreenRoute.Document(it) } ?: lastReturnTab
             is ScreenRoute.IdCardPreview -> ScreenRoute.IdCardSetup
             is ScreenRoute.IdCardSetup -> lastReturnTab
+            is ScreenRoute.GalleryCompose -> _gallerySession.value.targetDocumentId?.let { ScreenRoute.Document(it) } ?: lastReturnTab
+            is ScreenRoute.PdfPreview -> _pdfPreviewState.value?.returnRoute ?: lastReturnTab
             is ScreenRoute.Document -> {
                 if (lastReturnTab is ScreenRoute.Library) ScreenRoute.Library else ScreenRoute.Home
             }
@@ -315,6 +346,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             is ScreenRoute.Crop -> {
                 val edit = _pendingEdit.value
                 when {
+                    pendingGalleryItemId != null -> {
+                        pendingGalleryItemId = null
+                        ScreenRoute.GalleryCompose
+                    }
                     edit?.existingPageId != null && edit.documentId != null -> ScreenRoute.Document(edit.documentId)
                     edit?.docType == DocType.ID_CARD -> ScreenRoute.IdCardSetup
                     edit?.documentId != null -> ScreenRoute.Document(edit.documentId)
@@ -359,6 +394,23 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun setBackupConsent(given: Boolean) = prefs.setBackupConsent(given)
 
     // --- Scanning Entry Points ---
+    fun startSmartScanner(mode: ScanMode = ScanMode.DOCUMENT, targetDocumentId: Long? = null) {
+        if (mode == ScanMode.BOOK) {
+            startCameraScan(mode = mode, targetDocumentId = targetDocumentId)
+            return
+        }
+        val forId = mode == ScanMode.ID_CARD
+        pendingMlKitForIdCard = forId
+        pendingMlKitTargetDocId = targetDocumentId
+        _events.tryEmit(
+            UiEvent.LaunchMlKitScanner(
+                pageLimit = if (forId) 2 else 20,
+                forIdCard = forId,
+                targetDocumentId = targetDocumentId
+            )
+        )
+    }
+
     fun startCameraScan(mode: ScanMode = ScanMode.DOCUMENT, targetDocumentId: Long? = null, idSide: String = "NONE") {
         _activeScanMode.value = mode
         _route.value = ScreenRoute.Camera(targetDocumentId = targetDocumentId, mode = mode, idSide = idSide)
@@ -479,11 +531,30 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun requestGalleryImport(targetDocumentId: Long? = null) {
         _activeScanMode.value = ScanMode.DOCUMENT
         _pendingEdit.value = null
+        pendingGalleryDocId = targetDocumentId
+        pendingGalleryAppend = false
+        pendingGalleryForIdCard = false
         _route.value = if (targetDocumentId != null) ScreenRoute.Document(targetDocumentId) else _route.value
         _events.tryEmit(UiEvent.LaunchGalleryPicker)
     }
 
+    fun requestIdCardGalleryImport() {
+        pendingGalleryDocId = null
+        pendingGalleryAppend = false
+        pendingGalleryForIdCard = true
+        _events.tryEmit(UiEvent.LaunchGalleryPicker)
+    }
+
+    fun requestAddMoreGalleryImages() {
+        pendingGalleryAppend = true
+        pendingGalleryForIdCard = false
+        _events.tryEmit(UiEvent.LaunchGalleryPicker)
+    }
+
     fun requestImagesToPdf() {
+        pendingGalleryDocId = null
+        pendingGalleryAppend = false
+        pendingGalleryForIdCard = false
         _events.tryEmit(UiEvent.LaunchImagesToPdfPicker)
     }
 
@@ -617,7 +688,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val isId = mode == ScanMode.ID_CARD
-            val defaultFilter = if (isId) ScanFilter.COLOR_ENHANCEMENT else prefs.settings.value.defaultFilter
+            val defaultFilter = if (isId) ScanFilter.ORIGINAL else prefs.settings.value.defaultFilter
             val edit = PendingPageEdit(
                 documentId = targetDocumentId,
                 existingPageId = null,
@@ -637,62 +708,151 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onGalleryImagesPicked(uris: List<Uri>, targetDocumentId: Long? = null, asDirectPdfDoc: Boolean = false) {
+    fun onMlKitPagesScanned(uris: List<Uri>, forIdCard: Boolean, targetDocumentId: Long?) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            setBusy(true, if (asDirectPdfDoc) "Converting images to PDF document..." else "Importing ${uris.size} photo(s)...")
+            setBusy(true, "Importing ${uris.size} scanned page(s)...")
             val ctx = getApplication<Application>()
-            if (uris.size == 1 && !asDirectPdfDoc) {
+            val imported = mutableListOf<GalleryPickedItem>()
+            for (uri in uris) {
                 val rawFile = repository.newStagingRawFile()
-                val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uris.first(), rawFile, maxDimension = 2200)
-                if (dims == null) {
+                val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uri, rawFile, maxDimension = 2200)
+                if (dims != null) {
+                    imported.add(
+                        GalleryPickedItem(
+                            id = UUID.randomUUID().toString(),
+                            rawPath = rawFile.absolutePath,
+                            displayPath = rawFile.absolutePath
+                        )
+                    )
+                } else {
                     runCatching { rawFile.delete() }
-                    setBusy(false)
-                    _events.tryEmit(UiEvent.ShowMessage("Could not import selected photo"))
-                    return@launch
                 }
-                val detected = withContext(Dispatchers.Default) {
-                    val bmp = DocumentProcessor.decodeBitmap(rawFile.absolutePath, maxDimension = 420)
-                    try { bmp?.let { EdgeDetector.detectFromBitmap(it, maxSide = 220) } } finally { bmp?.recycle() }
-                }
-                val filter = prefs.settings.value.defaultFilter
-                val quad = detected ?: CropQuad.defaultInset(0.08f)
-                val edit = PendingPageEdit(
-                    documentId = targetDocumentId,
-                    existingPageId = null,
-                    rawImagePath = rawFile.absolutePath,
-                    imageWidth = dims.first,
-                    imageHeight = dims.second,
-                    quad = quad,
-                    filter = filter
-                )
-                _pendingEdit.value = edit
-                repository.saveDraft(rawFile.absolutePath, targetDocumentId, DocType.DOCUMENT, "NONE", quad, filter)
-                setBusy(false)
-                _route.value = ScreenRoute.Crop
-            } else {
-                val files = mutableListOf<Pair<File, String>>()
-                for (uri in uris) {
-                    val tmp = repository.newStagingRawFile()
-                    val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uri, tmp, maxDimension = 1800)
-                    if (dims != null) files.add(tmp to "NONE")
-                }
-                if (files.isEmpty()) {
-                    setBusy(false)
-                    _events.tryEmit(UiEvent.ShowMessage("No readable images selected"))
-                    return@launch
-                }
-                val docId = repository.createDocumentFromImages(
-                    title = if (asDirectPdfDoc) "Images PDF (${files.size}p)" else "Imported (${files.size}p)",
-                    imageFiles = files,
-                    docType = DocType.DOCUMENT,
-                    filter = ScanFilter.ORIGINAL
-                )
-                files.forEach { runCatching { it.first.delete() } }
-                setBusy(false)
-                openDocument(docId)
-                _events.tryEmit(UiEvent.ShowMessage("Added ${files.size} page(s)"))
             }
+            if (imported.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("No scanned images could be imported"))
+                return@launch
+            }
+            if (forIdCard) {
+                val first = imported.first()
+                val second = imported.getOrNull(1)
+                val session = _idCardSession.value
+                _idCardSession.value = session.copy(
+                    frontRawPath = first.rawPath,
+                    frontProcessedPath = first.displayPath,
+                    frontQuad = CropQuad.full(),
+                    frontFilter = ScanFilter.ORIGINAL,
+                    backRawPath = second?.rawPath ?: session.backRawPath,
+                    backProcessedPath = second?.displayPath ?: session.backProcessedPath,
+                    backQuad = if (second != null) CropQuad.full() else session.backQuad,
+                    backFilter = ScanFilter.ORIGINAL,
+                    capturingBack = false
+                )
+                setBusy(false)
+                _route.value = if (second != null) ScreenRoute.IdCardPreview else ScreenRoute.IdCardSetup
+                return@launch
+            }
+            val prepared = if (imported.size == 2) {
+                listOf(
+                    imported[0].copy(role = GalleryItemRole.FRONT),
+                    imported[1].copy(role = GalleryItemRole.BACK)
+                )
+            } else imported
+            _gallerySession.value = GalleryComposeSession(
+                items = prepared,
+                title = if (imported.size == 2) "ID Card Scan" else "Scanned Document",
+                layout = if (imported.size == 2) PdfPageLayout.TWO_SIDE_BY_SIDE else PdfPageLayout.ONE_PER_PAGE,
+                targetDocumentId = targetDocumentId
+            )
+            setBusy(false)
+            _route.value = ScreenRoute.GalleryCompose
+        }
+    }
+
+    fun onGalleryImagesPicked(uris: List<Uri>, targetDocumentId: Long? = null, asDirectPdfDoc: Boolean = false) {
+        if (uris.isEmpty()) return
+        val append = pendingGalleryAppend
+        val forIdCard = pendingGalleryForIdCard
+        pendingGalleryAppend = false
+        pendingGalleryForIdCard = false
+
+        viewModelScope.launch {
+            setBusy(true, "Loading ${uris.size} image(s)...")
+            val ctx = getApplication<Application>()
+            val imported = mutableListOf<GalleryPickedItem>()
+            for (uri in uris) {
+                val rawFile = repository.newStagingRawFile()
+                val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uri, rawFile, maxDimension = 2200)
+                if (dims != null) {
+                    imported.add(
+                        GalleryPickedItem(
+                            id = UUID.randomUUID().toString(),
+                            rawPath = rawFile.absolutePath,
+                            displayPath = rawFile.absolutePath
+                        )
+                    )
+                } else {
+                    runCatching { rawFile.delete() }
+                }
+            }
+            if (imported.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("No readable images selected"))
+                return@launch
+            }
+
+            if (forIdCard) {
+                val first = imported.first()
+                val second = imported.getOrNull(1)
+                val session = _idCardSession.value
+                _idCardSession.value = session.copy(
+                    frontRawPath = first.rawPath,
+                    frontProcessedPath = first.displayPath,
+                    frontQuad = CropQuad.full(),
+                    frontFilter = ScanFilter.ORIGINAL,
+                    backRawPath = second?.rawPath ?: session.backRawPath,
+                    backProcessedPath = second?.displayPath ?: session.backProcessedPath,
+                    backQuad = if (second != null) CropQuad.full() else session.backQuad,
+                    backFilter = ScanFilter.ORIGINAL,
+                    capturingBack = false
+                )
+                setBusy(false)
+                _route.value = if (second != null) ScreenRoute.IdCardPreview else ScreenRoute.IdCardSetup
+                return@launch
+            }
+
+            if (append) {
+                val current = _gallerySession.value
+                _gallerySession.value = current.copy(items = current.items + imported)
+                setBusy(false)
+                _route.value = ScreenRoute.GalleryCompose
+                return@launch
+            }
+
+            // Smart defaults: 2 picked images default to Front + Back side-by-side on 1 A4 Landscape page
+            // so users never accidentally export two ID sides on separate pages without choosing!
+            val prepared = if (imported.size == 2) {
+                listOf(
+                    imported[0].copy(role = GalleryItemRole.FRONT),
+                    imported[1].copy(role = GalleryItemRole.BACK)
+                )
+            } else imported
+            val defaultLayout = if (imported.size == 2) PdfPageLayout.TWO_SIDE_BY_SIDE else PdfPageLayout.ONE_PER_PAGE
+            val defaultTitle = when {
+                imported.size == 2 -> "ID Card Document"
+                asDirectPdfDoc -> "Images PDF (${imported.size}p)"
+                else -> "Scanned Document"
+            }
+            _gallerySession.value = GalleryComposeSession(
+                items = prepared,
+                title = defaultTitle,
+                layout = defaultLayout,
+                pageSize = PdfPageSize.A4,
+                targetDocumentId = targetDocumentId
+            )
+            setBusy(false)
+            _route.value = ScreenRoute.GalleryCompose
         }
     }
 
@@ -1021,6 +1181,28 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            // Route edited Gallery Composer item back to GalleryCompose in place
+            val galleryItemId = pendingGalleryItemId
+            if (galleryItemId != null) {
+                pendingGalleryItemId = null
+                val session = _gallerySession.value
+                val updatedItems = session.items.map { item ->
+                    if (item.id == galleryItemId) {
+                        item.copy(
+                            displayPath = finalFile.absolutePath,
+                            quad = current.quad,
+                            filter = current.filter,
+                            rotationDegrees = ((current.rotationDegrees % 360) + 360) % 360
+                        )
+                    } else item
+                }
+                _gallerySession.value = session.copy(items = updatedItems)
+                _pendingEdit.value = null
+                setBusy(false)
+                _route.value = ScreenRoute.GalleryCompose
+                return@launch
+            }
+
             val savedDocId = repository.saveNewOrUpdatedPage(
                 documentId = current.documentId,
                 existingPageId = current.existingPageId,
@@ -1042,6 +1224,479 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             openDocument(savedDocId)
             maybeAutoBackupSingleDoc(savedDocId)
         }
+    }
+
+    // --- Gallery Composer Actions ---
+    fun updateGalleryTitle(title: String) {
+        _gallerySession.value = _gallerySession.value.copy(title = title)
+    }
+
+    fun updateGalleryLayout(layout: PdfPageLayout) {
+        _gallerySession.value = _gallerySession.value.copy(layout = layout)
+    }
+
+    fun updateGalleryPageSize(pageSize: PdfPageSize) {
+        _gallerySession.value = _gallerySession.value.copy(pageSize = pageSize)
+    }
+
+    fun toggleGalleryBorder(show: Boolean) {
+        _gallerySession.value = _gallerySession.value.copy(showBorder = show)
+    }
+
+    fun moveGalleryItem(fromIndex: Int, toIndex: Int) {
+        val current = _gallerySession.value.items.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val moved = current.removeAt(fromIndex)
+        current.add(toIndex, moved)
+        _gallerySession.value = _gallerySession.value.copy(items = current)
+    }
+
+    fun removeGalleryItem(itemId: String) {
+        val remaining = _gallerySession.value.items.filterNot { it.id == itemId }
+        _gallerySession.value = _gallerySession.value.copy(items = remaining)
+        if (remaining.isEmpty()) goBackFromSubScreen()
+    }
+
+    fun setGalleryItemRole(itemId: String, role: GalleryItemRole) {
+        val updated = _gallerySession.value.items.map { item ->
+            when {
+                item.id == itemId -> item.copy(role = role)
+                role != GalleryItemRole.NONE && item.role == role -> item.copy(role = GalleryItemRole.NONE)
+                else -> item
+            }
+        }
+        // Keep Front before Back cleanly when both roles are set
+        val ordered = updated.sortedBy {
+            when (it.role) {
+                GalleryItemRole.FRONT -> 0
+                GalleryItemRole.BACK -> 1
+                GalleryItemRole.NONE -> 2
+            }
+        }
+        _gallerySession.value = _gallerySession.value.copy(items = ordered)
+    }
+
+    fun swapGalleryFrontBack() {
+        val current = _gallerySession.value.items
+        if (current.size != 2) return
+        val swapped = listOf(
+            current[1].copy(role = GalleryItemRole.FRONT),
+            current[0].copy(role = GalleryItemRole.BACK)
+        )
+        _gallerySession.value = _gallerySession.value.copy(items = swapped)
+    }
+
+    fun rotateGalleryItem(itemId: String) {
+        val item = _gallerySession.value.items.firstOrNull { it.id == itemId } ?: return
+        viewModelScope.launch {
+            setBusy(true, "Rotating image...")
+            val rotatedFile = File(repository.stagingDir, "gal_rot_${System.currentTimeMillis()}.jpg")
+            val ok = DocumentProcessor.rotateSavedImage(item.displayPath, 90, rotatedFile)
+            setBusy(false)
+            if (!ok) {
+                runCatching { rotatedFile.delete() }
+                _events.tryEmit(UiEvent.ShowMessage("Could not rotate image"))
+                return@launch
+            }
+            val updated = _gallerySession.value.items.map {
+                if (it.id == itemId) it.copy(
+                    displayPath = rotatedFile.absolutePath,
+                    rotationDegrees = (it.rotationDegrees + 90) % 360
+                ) else it
+            }
+            _gallerySession.value = _gallerySession.value.copy(items = updated)
+        }
+    }
+
+    fun editGalleryItemCrop(itemId: String) {
+        val item = _gallerySession.value.items.firstOrNull { it.id == itemId } ?: return
+        viewModelScope.launch {
+            setBusy(true, "Opening image editor...")
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(item.rawPath, maxDimension = 1800) }
+            val detected = withContext(Dispatchers.Default) {
+                bmp?.let { EdgeDetector.detectFromBitmap(it, maxSide = 220) }
+            }
+            setBusy(false)
+            if (bmp == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Could not open image for cropping"))
+                return@launch
+            }
+            val w = bmp.width
+            val h = bmp.height
+            bmp.recycle()
+            pendingGalleryItemId = item.id
+            _pendingEdit.value = PendingPageEdit(
+                documentId = null,
+                existingPageId = null,
+                rawImagePath = item.rawPath,
+                imageWidth = w,
+                imageHeight = h,
+                quad = if (item.quad == CropQuad.full() && detected != null) detected else item.quad,
+                filter = item.filter,
+                rotationDegrees = item.rotationDegrees,
+                sideLabel = item.role.name,
+                docType = DocType.DOCUMENT
+            )
+            _route.value = ScreenRoute.Crop
+        }
+    }
+
+    fun previewGalleryPdf() {
+        val session = _gallerySession.value
+        if (session.items.isEmpty()) return
+        viewModelScope.launch {
+            setBusy(true, "Generating PDF preview...")
+            val stem = sanitizeFileStem(session.title)
+            val previewFile = File(repository.exportsDir, "${stem}_preview.pdf")
+            val opts = ExportOptions(
+                format = ExportFormat.PDF,
+                pageSize = session.pageSize,
+                orientation = if (session.layout == PdfPageLayout.TWO_SIDE_BY_SIDE) PageOrientation.LANDSCAPE else PageOrientation.PORTRAIT,
+                resolution = ExportResolution.HIGH,
+                quality = 88,
+                fileName = stem,
+                marginPt = session.marginPt,
+                itemSpacingPt = session.spacingPt,
+                borderEnabled = session.showBorder,
+                pageLayout = session.layout
+            )
+            val created = PdfExporter.writeComposedPdfFromPaths(
+                imagePaths = session.items.map { it.displayPath },
+                outputFile = previewFile,
+                options = opts
+            )
+            setBusy(false)
+            if (created == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Could not generate PDF preview"))
+                return@launch
+            }
+            _pdfPreviewState.value = PdfPreviewState(
+                pdfFile = created,
+                title = session.title.ifBlank { "Document Preview" },
+                layoutLabel = session.layout.label,
+                returnRoute = ScreenRoute.GalleryCompose,
+                pageLayout = session.layout
+            )
+            _route.value = ScreenRoute.PdfPreview
+        }
+    }
+
+    fun saveGalleryComposedDocument() {
+        val session = _gallerySession.value
+        if (session.items.isEmpty()) return
+        viewModelScope.launch {
+            setBusy(true, "Saving document...")
+            val title = session.title.trim().ifEmpty { "Scanned Document" }
+            val pairs = session.items.map { item ->
+                Triple(File(item.rawPath), File(item.displayPath), item.role.name)
+            }
+            val docId = if (session.targetDocumentId != null) {
+                pairs.forEach { (raw, proc, role) ->
+                    repository.saveNewOrUpdatedPage(
+                        documentId = session.targetDocumentId,
+                        existingPageId = null,
+                        rawSourcePath = raw.absolutePath,
+                        processedSourcePath = proc.absolutePath,
+                        quad = CropQuad.full(),
+                        filter = ScanFilter.ORIGINAL,
+                        clarity = 0.5f,
+                        sideLabel = role
+                    )
+                }
+                session.targetDocumentId
+            } else {
+                repository.createDocumentFromPagePairs(
+                    title = title,
+                    pages = pairs,
+                    docType = if (session.layout == PdfPageLayout.TWO_SIDE_BY_SIDE && pairs.size == 2) DocType.ID_CARD else DocType.DOCUMENT,
+                    filter = ScanFilter.ORIGINAL
+                )
+            }
+            setBusy(false)
+            _gallerySession.value = GalleryComposeSession()
+            openDocument(docId)
+            _events.tryEmit(UiEvent.ShowMessage("Saved $title (${pairs.size} image(s))"))
+        }
+    }
+
+    fun saveGalleryCombinedImage(asPng: Boolean) {
+        val session = _gallerySession.value
+        if (session.items.size < 2) {
+            _events.tryEmit(UiEvent.ShowMessage("Select at least 2 images to combine"))
+            return
+        }
+        viewModelScope.launch {
+            setBusy(true, "Creating combined ${if (asPng) "PNG" else "JPG"}...")
+            val layout = when (session.layout) {
+                PdfPageLayout.TWO_SIDE_BY_SIDE -> IdCardLayout.HORIZONTAL
+                else -> IdCardLayout.SINGLE_A4
+            }
+            val ext = if (asPng) "png" else "jpg"
+            val stem = sanitizeFileStem(session.title)
+            val tmpFile = File(repository.stagingDir, "${stem}_combined_${System.currentTimeMillis()}.$ext")
+            val ok = DocumentProcessor.composeIdCardSheet(
+                frontPath = session.items[0].displayPath,
+                backPath = session.items[1].displayPath,
+                layout = layout,
+                showBorder = session.showBorder,
+                outputFile = tmpFile,
+                saveAsPng = asPng
+            )
+            if (!ok) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not create combined image"))
+                return@launch
+            }
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(tmpFile.absolutePath, maxDimension = 2200) }
+            val savedName = if (bmp != null) {
+                try {
+                    saveBitmapToPictures(bmp, "${stem}_combined_${System.currentTimeMillis() % 100000}.$ext", asPng)
+                } finally {
+                    bmp.recycle()
+                }
+            } else null
+            runCatching { tmpFile.delete() }
+            setBusy(false)
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    if (savedName != null) "Saved combined ${ext.uppercase()} to Pictures/Docify"
+                    else "Could not save combined image"
+                )
+            )
+        }
+    }
+
+    fun saveGallerySeparateOriginals() {
+        val session = _gallerySession.value
+        if (session.items.isEmpty()) return
+        viewModelScope.launch {
+            setBusy(true, "Saving ${session.items.size} original image(s)...")
+            val stem = sanitizeFileStem(session.title)
+            val stamp = System.currentTimeMillis() % 100000
+            var count = 0
+            withContext(Dispatchers.IO) {
+                session.items.forEachIndexed { idx, item ->
+                    val label = when (item.role) {
+                        GalleryItemRole.FRONT -> "front"
+                        GalleryItemRole.BACK -> "back"
+                        GalleryItemRole.NONE -> "page${idx + 1}"
+                    }
+                    val bmp = DocumentProcessor.decodeBitmap(item.displayPath, maxDimension = 2200) ?: return@forEachIndexed
+                    try {
+                        if (saveBitmapToPictures(bmp, "${stem}_${label}_${stamp}.jpg", asPng = false) != null) {
+                            count++
+                        }
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+            }
+            setBusy(false)
+            _events.tryEmit(UiEvent.ShowMessage("Saved $count separate image(s) to Pictures/Docify"))
+        }
+    }
+
+    fun previewIdCardPdf(customTitle: String? = null) {
+        val session = _idCardSession.value
+        val front = session.frontProcessedPath ?: return
+        val back = session.backProcessedPath
+        viewModelScope.launch {
+            setBusy(true, "Generating ID card PDF preview...")
+            val title = customTitle?.trim()?.ifEmpty { null } ?: session.cardType.label
+            val stem = sanitizeFileStem(title)
+            val previewFile = File(repository.exportsDir, "${stem}_id_preview.pdf")
+            val paths = buildList {
+                add(front)
+                if (back != null && File(back).exists()) add(back)
+            }
+            val pageLayout = when {
+                session.layout == IdCardLayout.SEPARATE_PAGES || back == null -> PdfPageLayout.ONE_PER_PAGE
+                session.layout == IdCardLayout.HORIZONTAL -> PdfPageLayout.TWO_SIDE_BY_SIDE
+                else -> PdfPageLayout.TWO_VERTICAL
+            }
+            val opts = ExportOptions(
+                format = ExportFormat.PDF,
+                pageSize = if (session.layout == IdCardLayout.SINGLE_A5) PdfPageSize.A5 else PdfPageSize.A4,
+                orientation = if (pageLayout == PdfPageLayout.TWO_SIDE_BY_SIDE) PageOrientation.LANDSCAPE else PageOrientation.PORTRAIT,
+                resolution = ExportResolution.HIGH,
+                quality = 90,
+                fileName = stem,
+                marginPt = (session.marginDp * 0.65f).coerceIn(10f, 48f),
+                itemSpacingPt = (session.spacingDp * 0.65f).coerceIn(8f, 40f),
+                borderEnabled = session.showBorder,
+                pageLayout = pageLayout
+            )
+            val created = PdfExporter.writeComposedPdfFromPaths(paths, previewFile, opts)
+            setBusy(false)
+            if (created == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Could not build ID card PDF preview"))
+                return@launch
+            }
+            _pdfPreviewState.value = PdfPreviewState(
+                pdfFile = created,
+                title = title,
+                layoutLabel = session.layout.label,
+                returnRoute = ScreenRoute.IdCardPreview,
+                pageLayout = pageLayout
+            )
+            _route.value = ScreenRoute.PdfPreview
+        }
+    }
+
+    fun saveIdCardCombinedImage(customTitle: String? = null, asPng: Boolean) {
+        val session = _idCardSession.value
+        val front = session.frontProcessedPath ?: return
+        val back = session.backProcessedPath
+        viewModelScope.launch {
+            val ext = if (asPng) "png" else "jpg"
+            setBusy(true, "Saving combined ${ext.uppercase()}...")
+            val title = customTitle?.trim()?.ifEmpty { null } ?: session.cardType.label
+            val stem = sanitizeFileStem(title)
+            val tmpFile = File(repository.stagingDir, "${stem}_combined_${System.currentTimeMillis()}.$ext")
+            val ok = DocumentProcessor.composeIdCardSheet(
+                frontPath = front,
+                backPath = back,
+                layout = if (session.layout == IdCardLayout.SEPARATE_PAGES) IdCardLayout.HORIZONTAL else session.layout,
+                marginPx = session.marginDp * 2,
+                spacingPx = session.spacingDp * 2,
+                cardScale = session.cardScale,
+                showBorder = session.showBorder,
+                customWidthPx = session.customWidthPx,
+                customHeightPx = session.customHeightPx,
+                outputFile = tmpFile,
+                saveAsPng = asPng
+            )
+            if (!ok) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not create combined ${ext.uppercase()}"))
+                return@launch
+            }
+            val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(tmpFile.absolutePath, maxDimension = 2200) }
+            val savedName = if (bmp != null) {
+                try {
+                    saveBitmapToPictures(bmp, "${stem}_combined_${System.currentTimeMillis() % 100000}.$ext", asPng)
+                } finally {
+                    bmp.recycle()
+                }
+            } else null
+            runCatching { tmpFile.delete() }
+            setBusy(false)
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    if (savedName != null) "Saved combined ${ext.uppercase()} to Pictures/Docify"
+                    else "Could not save image"
+                )
+            )
+        }
+    }
+
+    fun previewExportPdf(docId: Long, options: ExportOptions) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            _showExportSheetForDocId.value = null
+            setBusy(true, "Generating final PDF preview...")
+            val stem = sanitizeFileStem(options.fileName)
+            val previewFile = File(repository.exportsDir, "${stem}_preview.pdf")
+            val saved = PdfExporter.exportToFile(doc.pages, previewFile, options.copy(format = ExportFormat.PDF))
+            setBusy(false)
+            if (saved == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Could not generate PDF preview"))
+                return@launch
+            }
+            _pdfPreviewState.value = PdfPreviewState(
+                pdfFile = saved,
+                title = doc.title,
+                layoutLabel = options.pageLayout.label,
+                returnRoute = ScreenRoute.Document(docId),
+                pageLayout = options.pageLayout
+            )
+            _route.value = ScreenRoute.PdfPreview
+        }
+    }
+
+    fun saveCurrentPreviewPdf() {
+        val state = _pdfPreviewState.value ?: return
+        val name = "${sanitizeFileStem(state.title)}.pdf"
+        _events.tryEmit(UiEvent.RequestSaveRawFile(state.pdfFile, name, "application/pdf"))
+    }
+
+    fun shareCurrentPreviewPdf() {
+        val state = _pdfPreviewState.value ?: return
+        _events.tryEmit(UiEvent.ShareFile(state.pdfFile, "application/pdf", state.title))
+    }
+
+    fun exportCurrentPreviewAsImage(asPng: Boolean) {
+        val state = _pdfPreviewState.value ?: return
+        viewModelScope.launch {
+            val ext = if (asPng) "png" else "jpg"
+            setBusy(true, "Exporting preview page(s) as ${ext.uppercase()}...")
+            val ctx = getApplication<Application>()
+            val rendered = PdfExporter.renderPdfUriToImages(
+                ctx,
+                Uri.fromFile(state.pdfFile),
+                repository.stagingDir,
+                maxDimension = 2000
+            )
+            var count = 0
+            val stem = sanitizeFileStem(state.title)
+            val stamp = System.currentTimeMillis() % 100000
+            withContext(Dispatchers.IO) {
+                rendered.forEachIndexed { idx, file ->
+                    val bmp = DocumentProcessor.decodeBitmap(file.absolutePath, maxDimension = 2200)
+                    if (bmp != null) {
+                        try {
+                            val suffix = if (rendered.size > 1) "_p${idx + 1}" else ""
+                            if (saveBitmapToPictures(bmp, "${stem}${suffix}_${stamp}.$ext", asPng) != null) {
+                                count++
+                            }
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                    runCatching { file.delete() }
+                }
+            }
+            setBusy(false)
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    if (count > 0) "Saved $count ${ext.uppercase()} image(s) to Pictures/Docify"
+                    else "Could not export ${ext.uppercase()}"
+                )
+            )
+        }
+    }
+
+    private fun saveBitmapToPictures(bmp: android.graphics.Bitmap, fileName: String, asPng: Boolean): String? {
+        val ctx = getApplication<Application>()
+        val mime = if (asPng) "image/png" else "image/jpeg"
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Docify")
+                    put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = ctx.contentResolver
+                val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                resolver.openOutputStream(uri)?.use { out ->
+                    val fmt = if (asPng) android.graphics.Bitmap.CompressFormat.PNG
+                    else android.graphics.Bitmap.CompressFormat.JPEG
+                    bmp.compress(fmt, if (asPng) 100 else 95, out)
+                    out.flush()
+                }
+                values.clear()
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                fileName
+            } else {
+                val dest = File(repository.exportsDir, fileName)
+                if (asPng) DocumentProcessor.savePng(bmp, dest)
+                else DocumentProcessor.saveJpeg(bmp, dest, quality = 95)
+                if (dest.exists() && dest.length() > 0L) dest.name else null
+            }
+        }.getOrNull()
     }
 
     fun saveIdCardDocument(customTitle: String? = null) {

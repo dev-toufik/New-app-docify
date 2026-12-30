@@ -111,6 +111,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.imaging.EdgeDetector
+import com.example.imaging.QuadDetection
 import com.example.model.CropQuad
 import com.example.model.NormPoint
 import com.example.model.ScanMode
@@ -126,6 +127,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kotlin.math.max
+import kotlin.math.min
 
 @Composable
 fun CameraScreen(
@@ -222,7 +224,7 @@ private fun CameraCaptureView(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var canSwitchCamera by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(true) }
-    var autoCapture by remember { mutableStateOf(autoCaptureDefault && scanMode != ScanMode.ID_CARD) }
+    var autoCapture by remember { mutableStateOf(autoCaptureDefault && scanMode != ScanMode.BOOK) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var maxZoomRatio by remember { mutableFloatStateOf(4f) }
     var minZoomRatio by remember { mutableFloatStateOf(1f) }
@@ -233,9 +235,12 @@ private fun CameraCaptureView(
     var capturedPreviewQuad by remember { mutableStateOf<CropQuad?>(null) }
 
     var smoothedQuad by remember { mutableStateOf<CropQuad?>(null) }
+    var detectedConfidence by remember { mutableFloatStateOf(0f) }
+    var uprightFrameSize by remember { mutableStateOf(Size(1, 1)) }
     var displayStableFrames by remember { mutableIntStateOf(0) }
 
     val captureInFlight = remember { AtomicBoolean(false) }
+    val hasAutoCapturedRef = remember { AtomicBoolean(false) }
     val previewShowingRef = remember { AtomicBoolean(false) }
     val autoCaptureRef = remember { AtomicBoolean(autoCapture) }
     val disposedRef = remember { AtomicBoolean(false) }
@@ -393,6 +398,7 @@ private fun CameraCaptureView(
                     .build()
 
                 // Executor-local state avoids concurrent access to Compose Snapshot state & reduces GC churn
+                val cameraBindMs = System.currentTimeMillis()
                 var bgLastDetectionMs = 0L
                 var bgStableFrames = 0
                 var bgSmoothedQuad: CropQuad? = null
@@ -407,9 +413,12 @@ private fun CameraCaptureView(
                             try {
                                 if (disposedRef.get() || previewShowingRef.get()) return@setAnalyzer
                                 val now = System.currentTimeMillis()
-                                if (now - bgLastDetectionMs >= 200L) {
+                                if (now - bgLastDetectionMs >= 180L) {
                                     bgLastDetectionMs = now
-                                    val detected = analyzeProxyForQuad(proxy, reusableGray)
+                                    val result = analyzeProxyForQuad(proxy, reusableGray)
+                                    val detected = result?.detection?.quad
+                                    val confidence = result?.detection?.confidence ?: 0f
+                                    val frameSize = result?.uprightSize
                                     val prev = bgSmoothedQuad
                                     val next = when {
                                         detected == null -> null
@@ -418,13 +427,27 @@ private fun CameraCaptureView(
                                     }
                                     bgSmoothedQuad = next
                                     var shouldTrigger = false
-                                    if (autoCaptureRef.get() && scanMode != ScanMode.BOOK && scanMode != ScanMode.ID_CARD && next != null && prev != null && !captureInFlight.get()) {
-                                        val delta = next.topLeft.distanceTo(prev.topLeft) +
-                                            next.bottomRight.distanceTo(prev.bottomRight)
-                                        if (delta < 0.032f) {
+                                    val warmedUp = (now - cameraBindMs) >= 1200L
+                                    val autoAllowed = autoCaptureRef.get() &&
+                                        scanMode != ScanMode.BOOK &&
+                                        !hasAutoCapturedRef.get() &&
+                                        !captureInFlight.get() &&
+                                        warmedUp
+
+                                    if (autoAllowed && next != null && prev != null && confidence >= 0.50f) {
+                                        val area = next.area()
+                                        val insideBounds = next.asList().all { p ->
+                                            p.x in 0.01f..0.99f && p.y in 0.01f..0.99f
+                                        }
+                                        val maxCornerMove = max(
+                                            max(next.topLeft.distanceTo(prev.topLeft), next.topRight.distanceTo(prev.topRight)),
+                                            max(next.bottomRight.distanceTo(prev.bottomRight), next.bottomLeft.distanceTo(prev.bottomLeft))
+                                        )
+                                        if (area in 0.10f..0.92f && insideBounds && maxCornerMove < 0.025f) {
                                             bgStableFrames++
-                                            if (bgStableFrames >= 6) {
+                                            if (bgStableFrames >= 5) {
                                                 bgStableFrames = 0
+                                                hasAutoCapturedRef.set(true)
                                                 shouldTrigger = true
                                             }
                                         } else {
@@ -437,6 +460,8 @@ private fun CameraCaptureView(
                                     mainExecutor.execute {
                                         if (!disposedRef.get() && !previewShowingRef.get()) {
                                             smoothedQuad = next
+                                            detectedConfidence = confidence
+                                            if (frameSize != null) uprightFrameSize = frameSize
                                             displayStableFrames = framesSnapshot
                                             if (shouldTrigger) {
                                                 triggerCapture()
@@ -553,10 +578,13 @@ private fun CameraCaptureView(
             }
         }
 
-        // Live alignment grid + real-time detected quad overlay + mode guides + focus ring
+        // Live alignment grid + real-time detected quad overlay (FILL_CENTER mapped) + mode guides + focus ring
         if (cameraError == null && capturedPreviewFile == null) {
             LiveScannerOverlay(
                 detectedQuad = smoothedQuad,
+                confidence = detectedConfidence,
+                uprightFrameWidth = uprightFrameSize.width,
+                uprightFrameHeight = uprightFrameSize.height,
                 showGrid = showGrid,
                 scanMode = scanMode,
                 focusPoint = focusPoint,
@@ -594,15 +622,23 @@ private fun CameraCaptureView(
                 exit = fadeOut()
             ) {
                 val detected = smoothedQuad != null
+                val autoTag = if (scanMode != ScanMode.BOOK) {
+                    if (autoCapture) " · Auto ON" else " · Manual"
+                } else ""
                 val modeText = when {
-                    scanMode == ScanMode.ID_CARD -> if (idSide == "BACK") "Capture Back Side" else "Capture Front Side"
                     scanMode == ScanMode.BOOK -> "Book Spread — align spine"
-                    detected && autoCapture && displayStableFrames > 0 -> "Hold steady — capturing..."
-                    detected -> stringResource(R.string.camera_page_detected)
-                    else -> stringResource(R.string.camera_align_hint)
+                    detected && autoCapture && displayStableFrames > 0 -> "Hold steady (${displayStableFrames}/5)..."
+                    scanMode == ScanMode.ID_CARD && detected -> {
+                        if (idSide == "BACK") "Back detected$autoTag" else "Front detected$autoTag"
+                    }
+                    scanMode == ScanMode.ID_CARD -> {
+                        if (idSide == "BACK") "Align Back Side$autoTag" else "Align Front Side$autoTag"
+                    }
+                    detected -> "${stringResource(R.string.camera_page_detected)}$autoTag"
+                    else -> "${stringResource(R.string.camera_align_hint)}$autoTag"
                 }
                 Surface(
-                    color = if (detected) BrandButtonMid else StudioGlass,
+                    color = if (detected && detectedConfidence >= 0.50f) BrandButtonMid else StudioGlass,
                     shape = RoundedCornerShape(100.dp)
                 ) {
                     Text(
@@ -870,6 +906,8 @@ private fun CameraCaptureView(
                             val toDelete = capturedPreviewFile
                             capturedPreviewFile = null
                             capturedPreviewQuad = null
+                            hasAutoCapturedRef.set(false)
+                            displayStableFrames = 0
                             if (toDelete != null) runCatching { toDelete.delete() }
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -909,6 +947,9 @@ private fun CameraCaptureView(
 @Composable
 private fun LiveScannerOverlay(
     detectedQuad: CropQuad?,
+    confidence: Float,
+    uprightFrameWidth: Int,
+    uprightFrameHeight: Int,
     showGrid: Boolean,
     scanMode: ScanMode,
     focusPoint: Offset? = null,
@@ -934,25 +975,33 @@ private fun LiveScannerOverlay(
                 strokeWidth = 2.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 12f), 0f)
             )
-        } else if (scanMode == ScanMode.ID_CARD) {
+        } else if (scanMode == ScanMode.ID_CARD && detectedQuad == null) {
             val cardW = w * 0.82f
             val cardH = cardW / 1.586f
             val left = (w - cardW) * 0.5f
             val top = (h - cardH) * 0.45f
             drawRoundRect(
-                color = ScannerAccentLight,
+                color = Color.White.copy(alpha = 0.65f),
                 topLeft = Offset(left, top),
                 size = ComposeSize(cardW, cardH),
                 cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                style = Stroke(width = 2.5.dp.toPx())
+                style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f))
             )
         }
 
         if (detectedQuad != null) {
-            val tl = Offset(detectedQuad.topLeft.x * w, detectedQuad.topLeft.y * h)
-            val tr = Offset(detectedQuad.topRight.x * w, detectedQuad.topRight.y * h)
-            val br = Offset(detectedQuad.bottomRight.x * w, detectedQuad.bottomRight.y * h)
-            val bl = Offset(detectedQuad.bottomLeft.x * w, detectedQuad.bottomLeft.y * h)
+            val mapped = mapNormalizedFrameQuadToView(
+                quad = detectedQuad,
+                frameW = uprightFrameWidth,
+                frameH = uprightFrameHeight,
+                viewW = w,
+                viewH = h
+            )
+            val tl = mapped[0]
+            val tr = mapped[1]
+            val br = mapped[2]
+            val bl = mapped[3]
+            val outlineColor = if (confidence >= 0.50f) Color(0xFF73B798) else ScannerAccentLight
 
             val path = Path().apply {
                 moveTo(tl.x, tl.y)
@@ -961,16 +1010,16 @@ private fun LiveScannerOverlay(
                 lineTo(bl.x, bl.y)
                 close()
             }
-            drawPath(path, color = ScannerAccentLight.copy(alpha = 0.16f))
+            drawPath(path, color = outlineColor.copy(alpha = 0.18f))
             drawPath(
                 path,
-                color = ScannerAccentLight,
+                color = outlineColor,
                 style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             listOf(tl, tr, br, bl).forEach { corner ->
                 drawCircle(color = Color.White, radius = 6.dp.toPx(), center = corner)
                 drawCircle(
-                    color = ScannerAccentLight,
+                    color = outlineColor,
                     radius = 6.dp.toPx(),
                     center = corner,
                     style = Stroke(width = 2.dp.toPx())
@@ -1110,11 +1159,16 @@ private class GrayBufferHolder {
     }
 }
 
+private data class FrameAnalysisResult(
+    val detection: QuadDetection,
+    val uprightSize: Size
+)
+
 /**
  * Extracts a downsampled upright grayscale luminance array from CameraX Y-plane
  * reusing a single buffer to eliminate per-frame GC pauses during live scanning.
  */
-private fun analyzeProxyForQuad(proxy: ImageProxy, holder: GrayBufferHolder): CropQuad? {
+private fun analyzeProxyForQuad(proxy: ImageProxy, holder: GrayBufferHolder): FrameAnalysisResult? {
     val plane = proxy.planes.firstOrNull() ?: return null
     val buffer = plane.buffer
     val srcW = proxy.width
@@ -1122,12 +1176,12 @@ private fun analyzeProxyForQuad(proxy: ImageProxy, holder: GrayBufferHolder): Cr
     if (srcW <= 0 || srcH <= 0) return null
     val rowStride = plane.rowStride
     val pixelStride = plane.pixelStride
-    val rotation = proxy.imageInfo.rotationDegrees
+    val rotation = ((proxy.imageInfo.rotationDegrees % 360) + 360) % 360
 
-    val maxSide = 120
+    val maxSide = 220
     val scale = maxSide.toFloat() / max(srcW, srcH).toFloat()
-    val dw = (srcW * scale).toInt().coerceAtLeast(32)
-    val dh = (srcH * scale).toInt().coerceAtLeast(32)
+    val dw = (srcW * scale).toInt().coerceAtLeast(36)
+    val dh = (srcH * scale).toInt().coerceAtLeast(36)
 
     val gray = holder.obtain(dw * dh)
     val limit = buffer.limit()
@@ -1141,8 +1195,40 @@ private fun analyzeProxyForQuad(proxy: ImageProxy, holder: GrayBufferHolder): Cr
         }
     }
 
-    val rawQuad = EdgeDetector.detectFromGrayscale(gray, dw, dh) ?: return null
-    return rotateQuadToDisplay(rawQuad, rotation)
+    val raw = EdgeDetector.detectFromGrayscaleWithConfidence(gray, dw, dh) ?: return null
+    val rotatedQuad = rotateQuadToDisplay(raw.quad, rotation)
+    val uprightSize = if (rotation == 90 || rotation == 270) Size(srcH, srcW) else Size(srcW, srcH)
+    return FrameAnalysisResult(
+        detection = QuadDetection(rotatedQuad, raw.confidence),
+        uprightSize = uprightSize
+    )
+}
+
+/**
+ * Maps a normalized [0..1] quad in upright analysis-frame coordinates onto PreviewView
+ * coordinates accounting for ScaleType.FILL_CENTER center-cropping.
+ */
+private fun mapNormalizedFrameQuadToView(
+    quad: CropQuad,
+    frameW: Int,
+    frameH: Int,
+    viewW: Float,
+    viewH: Float
+): List<Offset> {
+    if (frameW <= 0 || frameH <= 0 || viewW <= 0f || viewH <= 0f) {
+        return quad.asList().map { Offset(it.x * viewW, it.y * viewH) }
+    }
+    val scale = max(viewW / frameW.toFloat(), viewH / frameH.toFloat())
+    val scaledW = frameW * scale
+    val scaledH = frameH * scale
+    val offsetX = (viewW - scaledW) * 0.5f
+    val offsetY = (viewH - scaledH) * 0.5f
+    return quad.asList().map { p ->
+        Offset(
+            x = (p.x * scaledW + offsetX).coerceIn(0f, viewW),
+            y = (p.y * scaledH + offsetY).coerceIn(0f, viewH)
+        )
+    }
 }
 
 private fun rotateQuadToDisplay(quad: CropQuad, rotationDegrees: Int): CropQuad {

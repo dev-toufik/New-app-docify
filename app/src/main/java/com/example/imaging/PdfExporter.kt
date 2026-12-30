@@ -16,6 +16,7 @@ import android.text.TextPaint
 import com.example.model.ExportFormat
 import com.example.model.ExportOptions
 import com.example.model.PageOrientation
+import com.example.model.PdfPageLayout
 import com.example.model.PdfPageSize
 import com.example.model.PdfTextAlign
 import com.example.model.ScanPage
@@ -44,11 +45,55 @@ object PdfExporter {
             options.pageNumbersEnabled ||
             options.watermarkText.isNotBlank() ||
             options.headingText.isNotBlank() ||
-            options.noteText.isNotBlank()
+            options.noteText.isNotBlank() ||
+            options.pageLayout != PdfPageLayout.ONE_PER_PAGE
 
     /**
-     * Generates a PDF (optionally formatted, compressed, and password-protected with standard
-     * RC4-128 encryption) directly from page image files so quality, layout, and encryption match.
+     * Groups pages according to the user's selected [PdfPageLayout]:
+     * - ONE_PER_PAGE: N images -> N PDF pages
+     * - TWO_SIDE_BY_SIDE: 2 images -> 1 PDF page (Front LEFT, Back RIGHT)
+     * - TWO_VERTICAL: 2 images -> 1 PDF page (Front TOP, Back BOTTOM)
+     * - GRID_FOUR: up to 4 images -> 1 PDF page (2x2 grid)
+     */
+    fun groupPagesForLayout(pages: List<ScanPage>, layout: PdfPageLayout): List<List<ScanPage>> {
+        val ordered = pages.sortedBy { it.orderIndex }
+        return when (layout) {
+            PdfPageLayout.ONE_PER_PAGE -> ordered.map { listOf(it) }
+            PdfPageLayout.TWO_SIDE_BY_SIDE, PdfPageLayout.TWO_VERTICAL -> ordered.chunked(2)
+            PdfPageLayout.GRID_FOUR -> ordered.chunked(4)
+        }
+    }
+
+    /**
+     * Writes a multi-image composed PDF straight from image file paths (used by Gallery Composer
+     * and ID Card Preview to guarantee the preview PDF matches the saved PDF identically).
+     */
+    suspend fun writeComposedPdfFromPaths(
+        imagePaths: List<String>,
+        outputFile: File,
+        options: ExportOptions = ExportOptions()
+    ): File? = withContext(Dispatchers.IO) {
+        if (imagePaths.isEmpty()) return@withContext null
+        val synthPages = imagePaths.mapIndexed { idx, path ->
+            ScanPage(
+                id = idx.toLong(),
+                documentId = 0L,
+                orderIndex = idx,
+                rawImagePath = path,
+                processedImagePath = path,
+                quad = com.example.model.CropQuad.full(),
+                filter = com.example.model.ScanFilter.ORIGINAL,
+                clarity = 0.5f
+            )
+        }
+        outputFile.parentFile?.mkdirs()
+        val ok = FileOutputStream(outputFile).use { writePdfToStream(synthPages, it, options) }
+        if (ok && outputFile.exists() && outputFile.length() > 0L) outputFile else null
+    }
+
+    /**
+     * Generates a PDF (supporting multi-image page layouts, formatting, compression, and
+     * RC4-128 password protection) directly from page image files.
      */
     suspend fun writePdfToStream(
         pages: List<ScanPage>,
@@ -56,24 +101,43 @@ object PdfExporter {
         options: ExportOptions = ExportOptions()
     ): Boolean = withContext(Dispatchers.IO) {
         if (pages.isEmpty()) return@withContext false
-        val ordered = pages.sortedBy { it.orderIndex }
+        val groups = groupPagesForLayout(pages, options.pageLayout)
         val encodedPages = mutableListOf<EncodedPdfPage>()
         val decorate = hasPageDecorations(options)
 
-        for ((index, page) in ordered.withIndex()) {
-            val rawBmp = DocumentProcessor.decodeBitmap(page.processedImagePath, maxDimension = options.resolution.maxDim)
-                ?: continue
-            val finalBmp = if (decorate) {
-                composeFormattedPage(rawBmp, index, ordered.size, options).also {
-                    if (it !== rawBmp) rawBmp.recycle()
+        val effectiveOrientation = if (
+            options.pageLayout == PdfPageLayout.TWO_SIDE_BY_SIDE &&
+            options.pageSize != PdfPageSize.ORIGINAL &&
+            options.pageSize != PdfPageSize.CUSTOM
+        ) {
+            PageOrientation.LANDSCAPE
+        } else {
+            options.orientation
+        }
+        val effectiveOptions = options.copy(orientation = effectiveOrientation)
+
+        for ((sheetIndex, group) in groups.withIndex()) {
+            val bitmaps = group.mapNotNull { page ->
+                DocumentProcessor.decodeBitmap(page.processedImagePath, maxDimension = options.resolution.maxDim)
+            }
+            if (bitmaps.isEmpty()) continue
+            val finalBmp = try {
+                if (decorate || bitmaps.size > 1) {
+                    composeFormattedSheet(bitmaps, sheetIndex, groups.size, effectiveOptions)
+                } else {
+                    bitmaps.first()
                 }
-            } else {
-                rawBmp
+            } finally {
+                if (decorate || bitmaps.size > 1) {
+                    bitmaps.forEach { it.recycle() }
+                }
             }
             try {
                 val baos = ByteArrayOutputStream()
                 finalBmp.compress(Bitmap.CompressFormat.JPEG, options.quality.coerceIn(35, 96), baos)
-                val ocrLayer = if (options.searchableOcr) page.ocrText else ""
+                val ocrLayer = if (options.searchableOcr) {
+                    group.mapNotNull { it.ocrText.takeIf(String::isNotBlank) }.joinToString("\n")
+                } else ""
                 encodedPages.add(EncodedPdfPage(baos.toByteArray(), finalBmp.width, finalBmp.height, ocrLayer))
             } finally {
                 finalBmp.recycle()
@@ -81,7 +145,7 @@ object PdfExporter {
         }
         if (encodedPages.isEmpty()) return@withContext false
 
-        val bytes = buildPdfBytes(encodedPages, options, fullBleed = decorate)
+        val bytes = buildPdfBytes(encodedPages, effectiveOptions, fullBleed = decorate || groups.any { it.size > 1 })
         outputStream.write(bytes)
         outputStream.flush()
         true
@@ -94,23 +158,24 @@ object PdfExporter {
         val ocrText: String
     )
 
-    private fun composeFormattedPage(
-        source: Bitmap,
+    private fun composeFormattedSheet(
+        sources: List<Bitmap>,
         pageIndex: Int,
         totalPages: Int,
         options: ExportOptions
     ): Bitmap {
+        val lead = sources.first()
         val (pageWpt, pageHpt) = resolvePageDimensions(
-            source.width,
-            source.height,
+            lead.width,
+            lead.height,
             options.pageSize,
             options.orientation,
             options.customWidthPt,
             options.customHeightPt
         )
         val scale = options.resolution.maxDim.toFloat() / maxOf(pageWpt, pageHpt).coerceAtLeast(1)
-        val canvasW = (pageWpt * scale).roundToInt().coerceIn(320, 2600)
-        val canvasH = (pageHpt * scale).roundToInt().coerceIn(320, 2600)
+        val canvasW = (pageWpt * scale).roundToInt().coerceIn(420, 2600)
+        val canvasH = (pageHpt * scale).roundToInt().coerceIn(420, 2600)
         val ptToPx = canvasW.toFloat() / pageWpt.coerceAtLeast(1)
 
         val out = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
@@ -118,6 +183,7 @@ object PdfExporter {
         canvas.drawColor(Color.WHITE)
 
         val marginPx = (options.marginPt.coerceIn(0f, 72f) * ptToPx)
+        val gapPx = (options.itemSpacingPt.coerceIn(6f, 64f) * ptToPx)
         val contentLeft = marginPx
         val contentRight = canvasW - marginPx
         val contentWidth = (contentRight - contentLeft).coerceAtLeast(100f)
@@ -133,10 +199,18 @@ object PdfExporter {
         var cursorTop = marginPx
         var cursorBottom = canvasH - marginPx
 
-        if (options.borderEnabled) {
-            val strokeW = (1.5f * ptToPx).coerceAtLeast(2f)
+        val cardBorderPaint = if (options.borderEnabled && sources.size > 1) {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#CBD5E1")
+                style = Paint.Style.STROKE
+                strokeWidth = (1.25f * ptToPx).coerceAtLeast(1.5f)
+            }
+        } else null
+
+        if (options.borderEnabled && sources.size == 1) {
+            val strokeW = (1.25f * ptToPx).coerceAtLeast(2f)
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#CBD5D3")
+                color = Color.parseColor("#CBD5E1")
                 style = Paint.Style.STROKE
                 strokeWidth = strokeW
             }
@@ -144,7 +218,6 @@ object PdfExporter {
             canvas.drawRect(inset, inset, canvasW - inset, canvasH - inset, borderPaint)
         }
 
-        // Heading text (shown on first page or every page if concise)
         val heading = options.headingText.trim()
         if (heading.isNotEmpty() && pageIndex == 0) {
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -164,10 +237,9 @@ object PdfExporter {
             cursorTop += layout.height + 10f * ptToPx
         }
 
-        // Footer page number reservation
         if (options.pageNumbersEnabled) {
             val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#5F716E")
+                color = Color.parseColor("#687586")
                 textSize = (10f * ptToPx).coerceAtLeast(14f)
                 textAlign = Paint.Align.CENTER
             }
@@ -177,7 +249,6 @@ object PdfExporter {
             cursorBottom -= (18f * ptToPx)
         }
 
-        // Optional note block beneath image on first page
         val note = options.noteText.trim()
         val noteLayout = if (note.isNotEmpty() && pageIndex == 0) {
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -195,16 +266,65 @@ object PdfExporter {
             cursorBottom -= (noteLayout.height + 10f * ptToPx)
         }
 
-        // Fit scan image in remaining rectangle
         val availH = (cursorBottom - cursorTop).coerceAtLeast(64f)
-        val fitScale = min(contentWidth / source.width, availH / source.height)
-        val drawW = source.width * fitScale
-        val drawH = source.height * fitScale
-        val left = contentLeft + (contentWidth - drawW) * 0.5f
-        val top = cursorTop + (availH - drawH) * 0.5f
-        canvas.drawBitmap(source, null, RectF(left, top, left + drawW, top + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
+        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        // Draw note block under the image
+        fun drawAspectFit(bmp: Bitmap, slot: RectF) {
+            val fitScale = min(slot.width() / bmp.width, slot.height() / bmp.height)
+            val drawW = bmp.width * fitScale
+            val drawH = bmp.height * fitScale
+            val left = slot.left + (slot.width() - drawW) * 0.5f
+            val top = slot.top + (slot.height() - drawH) * 0.5f
+            val dst = RectF(left, top, left + drawW, top + drawH)
+            canvas.drawBitmap(bmp, null, dst, drawPaint)
+            cardBorderPaint?.let { canvas.drawRoundRect(dst, 6f, 6f, it) }
+        }
+
+        when {
+            sources.size == 1 -> {
+                drawAspectFit(sources[0], RectF(contentLeft, cursorTop, contentRight, cursorTop + availH))
+            }
+            options.pageLayout == PdfPageLayout.TWO_SIDE_BY_SIDE && sources.size == 2 -> {
+                val cellW = (contentWidth - gapPx) * 0.5f
+                // Keep both images balanced & horizontally aligned on the page centerline
+                val maxH = min(
+                    availH,
+                    min(
+                        cellW * (sources[0].height.toFloat() / sources[0].width.coerceAtLeast(1)),
+                        cellW * (sources[1].height.toFloat() / sources[1].width.coerceAtLeast(1))
+                    )
+                )
+                val bandTop = cursorTop + (availH - maxH) * 0.5f
+                drawAspectFit(sources[0], RectF(contentLeft, bandTop, contentLeft + cellW, bandTop + maxH))
+                drawAspectFit(sources[1], RectF(contentLeft + cellW + gapPx, bandTop, contentRight, bandTop + maxH))
+            }
+            options.pageLayout == PdfPageLayout.TWO_VERTICAL && sources.size == 2 -> {
+                val cellH = (availH - gapPx) * 0.5f
+                val s0 = min(contentWidth / sources[0].width, cellH / sources[0].height)
+                val s1 = min(contentWidth / sources[1].width, cellH / sources[1].height)
+                val h0 = sources[0].height * s0
+                val h1 = sources[1].height * s1
+                val pairH = h0 + gapPx + h1
+                val startY = cursorTop + (availH - pairH) * 0.5f
+                drawAspectFit(sources[0], RectF(contentLeft, startY, contentRight, startY + h0))
+                drawAspectFit(sources[1], RectF(contentLeft, startY + h0 + gapPx, contentRight, startY + h0 + gapPx + h1))
+            }
+            else -> {
+                // 2x2 Grid (also handles 3 images cleanly)
+                val cols = 2
+                val rows = 2
+                val cellW = (contentWidth - gapPx) / cols
+                val cellH = (availH - gapPx) / rows
+                sources.take(4).forEachIndexed { idx, bmp ->
+                    val col = idx % cols
+                    val row = idx / cols
+                    val l = contentLeft + col * (cellW + gapPx)
+                    val t = cursorTop + row * (cellH + gapPx)
+                    drawAspectFit(bmp, RectF(l, t, l + cellW, t + cellH))
+                }
+            }
+        }
+
         if (noteLayout != null) {
             canvas.save()
             canvas.translate(contentLeft, cursorBottom + 8f * ptToPx)
@@ -212,12 +332,11 @@ object PdfExporter {
             canvas.restore()
         }
 
-        // Optional diagonal watermark
         val watermark = options.watermarkText.trim()
         if (watermark.isNotEmpty()) {
             val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(48, 13, 124, 114)
-                textSize = (canvasW * 0.09f).coerceAtLeast(28f)
+                color = Color.argb(46, 49, 90, 140)
+                textSize = (canvasW * 0.085f).coerceAtLeast(28f)
                 this.typeface = Typeface.DEFAULT_BOLD
                 textAlign = Paint.Align.CENTER
             }

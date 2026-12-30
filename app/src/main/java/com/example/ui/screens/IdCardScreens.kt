@@ -29,9 +29,12 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -85,6 +88,7 @@ fun IdCardSetupScreen(
     onCropBack: () -> Unit = {},
     onRotateFront: () -> Unit = {},
     onRotateBack: () -> Unit = {},
+    onImportFromGallery: () -> Unit = {},
     onPreviewCombined: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -271,27 +275,40 @@ fun IdCardSetupScreen(
                 }
 
                 item {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (!hasFront) {
-                        GlassButton(
-                            text = "Capture Front Side",
-                            icon = Icons.Outlined.CameraAlt,
-                            style = GlassButtonStyle.PRIMARY,
-                            onClick = onCaptureFront,
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!hasFront) {
+                            GlassButton(
+                                text = "Capture Front Side",
+                                icon = Icons.Outlined.CameraAlt,
+                                style = GlassButtonStyle.PRIMARY,
+                                onClick = onCaptureFront,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("id_primary_capture_front")
+                            )
+                        } else {
+                            GlassButton(
+                                text = "Preview & Choose Layout (Modes A–E)",
+                                icon = Icons.Outlined.PictureAsPdf,
+                                style = GlassButtonStyle.PRIMARY,
+                                onClick = onPreviewCombined,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("id_preview_continue")
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onImportFromGallery,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("id_primary_capture_front")
-                        )
-                    } else {
-                        GlassButton(
-                            text = "Preview & Choose Export Layout",
-                            icon = Icons.Outlined.PictureAsPdf,
-                            style = GlassButtonStyle.PRIMARY,
-                            onClick = onPreviewCombined,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("id_preview_continue")
-                        )
+                                .heightIn(min = 48.dp)
+                                .testTag("id_import_gallery_button")
+                        ) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Import Front & Back from Gallery", fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -454,7 +471,9 @@ fun IdCardPreviewScreen(
     onCropBack: () -> Unit = {},
     onRotateFront: () -> Unit = {},
     onRotateBack: () -> Unit = {},
+    onPreviewPdf: (String) -> Unit = {},
     onSave: (String) -> Unit,
+    onSaveCombinedImage: (title: String, asPng: Boolean) -> Unit = { _, _ -> },
     onSaveSeparately: (String) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -486,46 +505,77 @@ fun IdCardPreviewScreen(
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Live Combined Preview on White Paper
+            // Live Combined Preview on True A4 Sheet (Landscape for Mode A, Portrait for Mode B)
             item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(20.dp))
-                ) {
-                    val isSideBySide = session.layout == IdCardLayout.HORIZONTAL && hasBack
-                    val padDp = (session.marginDp / 2).coerceIn(8, 32).dp
-                    val gapDp = (session.spacingDp / 2).coerceIn(4, 28).dp
-                    if (isSideBySide) {
-                        Row(
-                            modifier = Modifier.padding(padDp).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(gapDp)
-                        ) {
-                            IdPreviewThumb(session.frontProcessedPath, "FRONT", session.showBorder, Modifier.weight(1f))
-                            IdPreviewThumb(session.backProcessedPath, "BACK", session.showBorder, Modifier.weight(1f))
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.padding(padDp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(gapDp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            IdPreviewThumb(
-                                session.frontProcessedPath,
-                                "FRONT",
-                                session.showBorder,
-                                Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f))
-                            )
-                            if (hasBack) {
+                val isSideBySide = session.layout == IdCardLayout.HORIZONTAL && hasBack
+                val sheetAspect = when {
+                    isSideBySide -> 1.414f
+                    session.layout == IdCardLayout.SEPARATE_PAGES -> 1.15f
+                    else -> 0.707f
+                }
+                val padDp = (session.marginDp / 2).coerceIn(8, 28).dp
+                val gapDp = (session.spacingDp / 2).coerceIn(4, 24).dp
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                session.layout == IdCardLayout.SEPARATE_PAGES && hasBack -> "2 Separate Pages (Front p.1, Back p.2)"
+                                isSideBySide -> "Mode A · 1 A4 Landscape Page"
+                                session.layout == IdCardLayout.SINGLE_A4 -> "Mode B · 1 A4 Portrait Page"
+                                else -> session.layout.label
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (session.layout == IdCardLayout.SEPARATE_PAGES && hasBack) "2 PDF pages" else "1 PDF page",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(sheetAspect)
+                            .shadow(6.dp, RoundedCornerShape(16.dp))
+                    ) {
+                        if (isSideBySide) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(padDp),
+                                horizontalArrangement = Arrangement.spacedBy(gapDp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IdPreviewThumb(session.frontProcessedPath, "FRONT", session.showBorder, Modifier.weight(1f))
+                                IdPreviewThumb(session.backProcessedPath, "BACK", session.showBorder, Modifier.weight(1f))
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(padDp),
+                                verticalArrangement = Arrangement.spacedBy(gapDp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 IdPreviewThumb(
-                                    session.backProcessedPath,
-                                    "BACK",
+                                    session.frontProcessedPath,
+                                    "FRONT",
                                     session.showBorder,
-                                    Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 1f))
+                                    Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 0.96f))
                                 )
+                                if (hasBack) {
+                                    IdPreviewThumb(
+                                        session.backProcessedPath,
+                                        "BACK",
+                                        session.showBorder,
+                                        Modifier.fillMaxWidth(session.cardScale.coerceIn(0.65f, 0.96f))
+                                    )
+                                }
                             }
                         }
                     }
@@ -716,16 +766,56 @@ fun IdCardPreviewScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(
-                        text = if (session.exportFormat == ExportFormat.PDF) "Confirm & Save ID Card (PDF)"
-                        else "Save & Share Combined (${session.exportFormat.name})",
-                        icon = Icons.Outlined.PictureAsPdf,
+                        text = "Preview Final PDF",
+                        icon = Icons.Outlined.Visibility,
                         style = GlassButtonStyle.PRIMARY,
-                        onClick = { onSave(title) },
-                        modifier = Modifier.fillMaxWidth().testTag("save_id_card_button")
+                        onClick = { onPreviewPdf(title) },
+                        modifier = Modifier.fillMaxWidth().testTag("id_preview_pdf_button")
                     )
 
+                    OutlinedButton(
+                        onClick = { onSave(title) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("save_id_card_button")
+                    ) {
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (session.layout == IdCardLayout.SEPARATE_PAGES && hasBack) {
+                                "Save 2-Page PDF (Mode C)"
+                            } else {
+                                "Save 1-Page PDF (${if (session.layout == IdCardLayout.HORIZONTAL) "Mode A" else "Mode B"})"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSaveCombinedImage(title, false) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("id_save_combined_jpg")
+                        ) {
+                            Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Combined JPG", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { onSaveCombinedImage(title, true) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("id_save_combined_png")
+                        ) {
+                            Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Combined PNG", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
                     GlassButton(
-                        text = if (hasBack) "Save Both Original Images ($separateExt)"
+                        text = if (hasBack) "Mode E · Save Both Originals ($separateExt)"
                         else "Save Original Image ($separateExt)",
                         icon = Icons.Outlined.Collections,
                         style = GlassButtonStyle.SECONDARY,
