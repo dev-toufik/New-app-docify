@@ -85,14 +85,17 @@ object PdfExporter {
         targetUri: Uri,
         options: ExportOptions = ExportOptions()
     ): Boolean = withContext(Dispatchers.IO) {
-        context.contentResolver.openOutputStream(targetUri)?.use { stream ->
-            when (options.format) {
-                ExportFormat.PDF -> writePdfToStream(pages, stream, options)
-                ExportFormat.ZIP -> writeImagesZipToStream(pages, stream, options)
-                ExportFormat.JPG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.JPEG, options)
-                ExportFormat.PNG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.PNG, options)
-            }
-        } ?: false
+        if (pages.isEmpty()) return@withContext false
+        runCatching {
+            context.contentResolver.openOutputStream(targetUri)?.use { stream ->
+                when (options.format) {
+                    ExportFormat.PDF -> writePdfToStream(pages, stream, options)
+                    ExportFormat.ZIP -> writeImagesZipToStream(pages, stream, options)
+                    ExportFormat.JPG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.JPEG, options)
+                    ExportFormat.PNG -> writeSingleImageStream(pages.first(), stream, Bitmap.CompressFormat.PNG, options)
+                }
+            } ?: false
+        }.getOrDefault(false)
     }
 
     private fun exportSingleImage(
@@ -162,25 +165,26 @@ object PdfExporter {
 
         val resultFiles = mutableListOf<File>()
         try {
-            val pfd = ParcelFileDescriptor.open(tempPdf, ParcelFileDescriptor.MODE_READ_ONLY)
-            PdfRenderer(pfd).use { renderer ->
-                for (i in 0 until renderer.pageCount.coerceAtMost(80)) {
-                    renderer.openPage(i).use { pdfPage ->
-                        val scale = maxDimension.toFloat() / maxOf(pdfPage.width, pdfPage.height).coerceAtLeast(1)
-                        val w = (pdfPage.width * scale).toInt().coerceAtLeast(120)
-                        val h = (pdfPage.height * scale).toInt().coerceAtLeast(120)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(Color.WHITE)
-                        pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val outFile = File(outputDir, "pdf_p${i}_${System.currentTimeMillis()}.jpg")
-                        DocumentProcessor.saveJpeg(bmp, outFile, quality = 90)
-                        bmp.recycle()
-                        resultFiles.add(outFile)
+            ParcelFileDescriptor.open(tempPdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    for (i in 0 until renderer.pageCount.coerceAtMost(80)) {
+                        renderer.openPage(i).use { pdfPage ->
+                            val scale = maxDimension.toFloat() / maxOf(pdfPage.width, pdfPage.height).coerceAtLeast(1)
+                            val w = (pdfPage.width * scale).toInt().coerceAtLeast(120)
+                            val h = (pdfPage.height * scale).toInt().coerceAtLeast(120)
+                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.WHITE)
+                            pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val outFile = File(outputDir, "pdf_p${i}_${System.currentTimeMillis()}.jpg")
+                            DocumentProcessor.saveJpeg(bmp, outFile, quality = 90)
+                            bmp.recycle()
+                            resultFiles.add(outFile)
+                        }
                     }
                 }
             }
-            pfd.close()
         } catch (_: Exception) {
+            resultFiles.forEach { runCatching { it.delete() } }
             return@withContext emptyList()
         } finally {
             runCatching { tempPdf.delete() }

@@ -60,10 +60,10 @@ data class BackupSummaryStats(
  */
 class CloudBackupRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        appContext.getString(R.string.firestore_database_id)
-    )
+    private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+    }
 
     private fun requireUid(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("Please sign in with Google first")
@@ -238,6 +238,15 @@ class CloudBackupRepository(context: Context) {
                         }
                     }
 
+                    // Remove any stale page documents if the document shrank in page count
+                    val existingPagesSnap = docRef.collection("pages").get().await()
+                    val validPageIds = (0 until compressedPages.size).map { "page_$it" }.toSet()
+                    for (oldPageDoc in existingPagesSnap.documents) {
+                        if (oldPageDoc.id !in validPageIds) {
+                            runCatching { oldPageDoc.reference.delete().await() }
+                        }
+                    }
+
                     uploadedBytes += totalCompressedBytes
                     localRepo.updateDocumentBackupState(doc.id, cloudDocId, System.currentTimeMillis(), hash)
                 } catch (e: CancellationException) {
@@ -339,6 +348,7 @@ class CloudBackupRepository(context: Context) {
                 )
             )
             val docPath = "users/$uid/documents/$cloudDocId"
+            val tempFiles = mutableListOf<Pair<File, String>>()
             try {
                 val docRef = db.collection("users").document(uid)
                     .collection("documents").document(cloudDocId)
@@ -356,13 +366,13 @@ class CloudBackupRepository(context: Context) {
 
                 val pagesSnap = docRef.collection("pages").get().await()
                 val sortedPages = pagesSnap.documents.sortedBy { it.getLong("orderIndex") ?: 0L }
-                val tempFiles = mutableListOf<Pair<File, String>>()
                 val ocrPerPage = mutableListOf<String>()
                 var firstFilter = ScanFilter.ORIGINAL
 
                 sortedPages.forEachIndexed { i, pDoc ->
                     val b64 = pDoc.getString("imageBase64") ?: return@forEachIndexed
-                    val bytes = Base64.decode(b64, Base64.NO_WRAP)
+                    val bytes = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull() ?: return@forEachIndexed
+                    if (bytes.isEmpty()) return@forEachIndexed
                     val tmpFile = localRepo.newStagingRawFile()
                     tmpFile.writeBytes(bytes)
                     val side = pDoc.getString("sideLabel") ?: "NONE"
@@ -404,13 +414,14 @@ class CloudBackupRepository(context: Context) {
                         snap.getString("contentHash")
                     )
                 }
-                tempFiles.forEach { runCatching { it.first.delete() } }
                 restored++
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.GET, docPath, auth)
                 failed.add(cloudDocId)
+            } finally {
+                tempFiles.forEach { runCatching { it.first.delete() } }
             }
         }
 

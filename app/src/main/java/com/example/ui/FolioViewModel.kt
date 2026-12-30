@@ -105,12 +105,26 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     private val cloudRepo = CloudBackupRepository(application)
 
     val settings: StateFlow<DocifySettings> = prefs.settings
+    private val _documentsLoaded = MutableStateFlow(false)
+    val documentsLoaded: StateFlow<Boolean> = _documentsLoaded.asStateFlow()
+
     val allDocuments: StateFlow<List<ScanDocument>> = repository.documentsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val folders: StateFlow<List<ScanFolder>> = repository.foldersFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val draft: StateFlow<DraftState?> = repository.draftFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var pendingGalleryDocId: Long? = null
+    var pendingSaveDocId: Long = -1L
+
+    init {
+        viewModelScope.launch {
+            repository.documentsFlow.collect {
+                if (!_documentsLoaded.value) _documentsLoaded.value = true
+            }
+        }
+    }
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -396,9 +410,12 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                         repository.saveNewOrUpdatedPage(targetDocumentId, null, leftFile.absolutePath, leftProc.absolutePath, CropQuad.full(), filter, 0.56f, docType = DocType.BOOK)
                         repository.saveNewOrUpdatedPage(targetDocumentId, null, rightFile.absolutePath, rightProc.absolutePath, CropQuad.full(), filter, 0.56f, docType = DocType.BOOK)
                     } else {
-                        repository.createDocumentFromImages(
+                        repository.createDocumentFromPagePairs(
                             title = "Book Spread",
-                            imageFiles = listOf(leftProc to "NONE", rightProc to "NONE"),
+                            pages = listOf(
+                                Triple(leftFile, leftProc, "NONE"),
+                                Triple(rightFile, rightProc, "NONE")
+                            ),
                             docType = DocType.BOOK,
                             filter = filter
                         )
@@ -412,6 +429,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                     openDocument(docId)
                     _events.tryEmit(UiEvent.ShowMessage("Book spread split into 2 pages"))
                     return@launch
+                } else {
+                    runCatching { leftFile.delete() }
+                    runCatching { rightFile.delete() }
+                    _events.tryEmit(UiEvent.ShowMessage("Could not split spread — adjust corners manually"))
                 }
             }
 
@@ -436,6 +457,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                     openDocument(docId)
                     _events.tryEmit(UiEvent.ShowMessage("Quick scan saved"))
                 } else {
+                    runCatching { rawFile.delete() }
+                    runCatching { proc.delete() }
                     _events.tryEmit(UiEvent.ShowMessage("Could not process page"))
                 }
                 return@launch
@@ -471,6 +494,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 val rawFile = repository.newStagingRawFile()
                 val dims = DocumentProcessor.copyUriToNormalizedJpeg(ctx, uris.first(), rawFile, maxDimension = 2200)
                 if (dims == null) {
+                    runCatching { rawFile.delete() }
                     setBusy(false)
                     _events.tryEmit(UiEvent.ShowMessage("Could not import selected photo"))
                     return@launch
@@ -549,6 +573,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         val current = _pendingEdit.value ?: return
         val updated = current.copy(quad = current.quad.withCorner(handle, point))
         _pendingEdit.value = updated
+    }
+
+    fun updateQuad(quad: CropQuad) {
+        val current = _pendingEdit.value ?: return
+        _pendingEdit.value = current.copy(quad = quad)
     }
 
     fun autoDetectCropEdges() {
@@ -700,10 +729,15 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
             // Route ID Card side back into the guided ID Card workflow
             if (current.docType == DocType.ID_CARD && current.existingPageId == null && current.documentId == null) {
-                val dest = File(repository.stagingDir, "id_${current.sideLabel}_${System.currentTimeMillis()}.jpg")
+                val stamp = System.currentTimeMillis()
+                val dest = File(repository.stagingDir, "id_${current.sideLabel}_$stamp.jpg")
                 finalFile.copyTo(dest, overwrite = true)
-                val rawDest = File(repository.stagingDir, "id_raw_${current.sideLabel}_${System.currentTimeMillis()}.jpg")
+                val rawDest = File(repository.stagingDir, "id_raw_${current.sideLabel}_$stamp.jpg")
                 File(current.rawImagePath).copyTo(rawDest, overwrite = true)
+                runCatching { finalFile.delete() }
+                if (current.rawImagePath.startsWith(repository.stagingDir.absolutePath) && current.rawImagePath != rawDest.absolutePath) {
+                    runCatching { File(current.rawImagePath).delete() }
+                }
                 val session = _idCardSession.value
                 _idCardSession.value = if (current.sideLabel == "BACK" || session.capturingBack) {
                     session.copy(backRawPath = rawDest.absolutePath, backProcessedPath = dest.absolutePath, backQuad = current.quad, backFilter = current.filter)
@@ -750,11 +784,15 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             setBusy(true, "Building ID card layout...")
             val title = customTitle?.trim()?.ifEmpty { null } ?: session.cardType.label
             val docId = if (session.layout == IdCardLayout.SEPARATE_PAGES || back == null) {
-                val list = mutableListOf(File(front) to "FRONT")
-                if (back != null) list.add(File(back) to "BACK")
-                repository.createDocumentFromImages(
+                val pairs = mutableListOf(
+                    Triple(File(session.frontRawPath ?: front), File(front), "FRONT")
+                )
+                if (back != null) {
+                    pairs.add(Triple(File(session.backRawPath ?: back), File(back), "BACK"))
+                }
+                repository.createDocumentFromPagePairs(
                     title = title,
-                    imageFiles = list,
+                    pages = pairs,
                     docType = DocType.ID_CARD,
                     isSensitive = true,
                     filter = session.frontFilter
@@ -791,6 +829,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun editExistingPage(page: ScanPage) {
         viewModelScope.launch {
             setBusy(true, "Opening page...")
+            val parentDoc = repository.getDocument(page.documentId)
             val bmp = withContext(Dispatchers.IO) { DocumentProcessor.decodeBitmap(page.rawImagePath, maxDimension = 1800) }
             setBusy(false)
             if (bmp == null) {
@@ -811,7 +850,9 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                 contrast = page.contrast,
                 sharpness = page.sharpness,
                 rotationDegrees = page.rotationDegrees,
-                sideLabel = page.sideLabel
+                sideLabel = page.sideLabel,
+                docType = parentDoc?.docType ?: DocType.DOCUMENT,
+                isSensitive = parentDoc?.isSensitive ?: false
             )
             _route.value = ScreenRoute.Crop
         }
@@ -897,6 +938,9 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             val ok = DocumentProcessor.rotateSavedImage(page.processedImagePath, deltaDegrees, out)
             if (ok) {
                 repository.updatePageImageOnly(page, out.absolutePath, page.filter, page.clarity, page.rotationDegrees + deltaDegrees)
+            } else {
+                runCatching { out.delete() }
+                _events.tryEmit(UiEvent.ShowMessage("Could not rotate page"))
             }
             setBusy(false)
         }
@@ -1023,8 +1067,14 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             setBusy(true, "Recognizing text offline...")
             val perPage = mutableMapOf<Long, String>()
             val combined = StringBuilder()
-            for (page in doc.pages.sortedBy { it.orderIndex }) {
+            var failedPages = 0
+            val sortedPages = doc.pages.sortedBy { it.orderIndex }
+            for (page in sortedPages) {
                 val res = OcrEngine.recognizeTextFromFile(page.processedImagePath)
+                if (res.isFailure) {
+                    failedPages++
+                    continue
+                }
                 val text = res.getOrDefault("")
                 perPage[page.id] = text
                 if (text.isNotBlank()) {
@@ -1032,14 +1082,26 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
                     combined.append(text)
                 }
             }
-            repository.saveOcrResults(docId, perPage)
+            if (perPage.isNotEmpty()) {
+                repository.saveOcrResults(docId, perPage)
+            }
             _ocrRunning.value = false
             setBusy(false)
-            val finalText = combined.toString().ifBlank { "No readable text detected on these pages." }
+            val allFailed = sortedPages.isNotEmpty() && failedPages == sortedPages.size
+            val finalText = when {
+                allFailed -> "Text recognition failed on these pages. Make sure the scan is sharp and well-lit."
+                combined.isBlank() -> "No readable text detected on these pages."
+                else -> combined.toString()
+            }
             if (openResultCard) {
                 _toolsResult.value = ToolsResult("OCR Result — ${doc.title}", finalText)
             }
-            _events.tryEmit(UiEvent.ShowMessage("Text recognition complete"))
+            val msg = when {
+                allFailed -> "Text recognition failed"
+                failedPages > 0 -> "OCR finished ($failedPages page(s) could not be read)"
+                else -> "Text recognition complete"
+            }
+            _events.tryEmit(UiEvent.ShowMessage(msg))
         }
     }
 
@@ -1167,6 +1229,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun backupSelectedDocuments(docIds: Set<Long>) {
+        if (_backupProgress.value.isActive) return
         if (AuthManager.state.value.user == null) {
             _events.tryEmit(UiEvent.ShowMessage("Sign in with Google to use cloud backup"))
             return
@@ -1262,6 +1325,12 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             repository.clearAllLocalData()
             undoStack.clear()
             redoStack.clear()
+            _canUndo.value = false
+            _canRedo.value = false
+            _selectedFolderId.value = null
+            _pendingEdit.value = null
+            _idCardSession.value = IdCardSession()
+            _showExportSheetForDocId.value = null
             setBusy(false)
             _events.tryEmit(UiEvent.ShowMessage("All local documents cleared"))
         }

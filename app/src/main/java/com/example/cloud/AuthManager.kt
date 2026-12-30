@@ -57,17 +57,20 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 data class AuthState(
-    val user: FirebaseUser? = Firebase.auth.currentUser,
+    val user: FirebaseUser? = null,
     val isSigningIn: Boolean = false,
     val errorMessage: String? = null
 )
 
 object AuthManager {
-    private val _state = MutableStateFlow(AuthState(user = Firebase.auth.currentUser))
+    private fun safeCurrentUser(): FirebaseUser? =
+        runCatching { Firebase.auth.currentUser }.getOrNull()
+
+    private val _state = MutableStateFlow(AuthState(user = safeCurrentUser()))
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
     fun refreshUser() {
-        _state.value = _state.value.copy(user = Firebase.auth.currentUser)
+        _state.value = _state.value.copy(user = safeCurrentUser())
     }
 
     fun clearError() {
@@ -78,7 +81,7 @@ object AuthManager {
      * Silent startup check using GetGoogleIdOption (never throws blocking UI).
      */
     suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-        val existing = Firebase.auth.currentUser
+        val existing = safeCurrentUser()
         if (existing != null) {
             _state.value = AuthState(user = existing)
             return existing

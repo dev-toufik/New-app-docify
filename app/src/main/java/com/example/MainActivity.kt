@@ -5,7 +5,11 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -49,9 +53,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +66,6 @@ import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.cloud.AuthManager
-import com.example.model.CornerHandle
 import com.example.model.ScanMode
 import com.example.model.ThemePreference
 import com.example.security.AppLockHelper
@@ -108,7 +111,7 @@ class MainActivity : FragmentActivity() {
 
             // Optional App Lock gate
             val deviceAuthAvailable = remember { AppLockHelper.isDeviceAuthAvailable(this@MainActivity) }
-            var unlocked by remember { mutableStateOf(!settings.appLockEnabled || !deviceAuthAvailable) }
+            var unlocked by rememberSaveable { mutableStateOf(!settings.appLockEnabled || !deviceAuthAvailable) }
             var lockError by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(settings.appLockEnabled) {
@@ -133,18 +136,20 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel,
                         deviceAuthAvailable = deviceAuthAvailable,
                         onShareFile = { file, mime, title ->
-                            val uri = FileProvider.getUriForFile(
-                                this@MainActivity,
-                                "${packageName}.fileprovider",
-                                file
-                            )
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = mime
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                putExtra(Intent.EXTRA_SUBJECT, title)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(
+                                    this@MainActivity,
+                                    "${packageName}.fileprovider",
+                                    file
+                                )
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, title)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                startActivity(Intent.createChooser(intent, "Share $title"))
                             }
-                            startActivity(Intent.createChooser(intent, "Share $title"))
                         }
                     )
                 }
@@ -220,18 +225,16 @@ private fun DocifyAppRoot(
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
 
+    val documentsLoaded by viewModel.documentsLoaded.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = androidx.compose.ui.platform.LocalContext.current
-
-    var pendingGalleryDocId by remember { mutableStateOf<Long?>(null) }
-    var pendingSaveDocId by remember { mutableLongStateOf(-1L) }
-    var pendingSaveMime by remember { mutableStateOf("application/pdf") }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.onGalleryImagesPicked(uris, targetDocumentId = pendingGalleryDocId)
-        pendingGalleryDocId = null
+        val targetDocId = viewModel.pendingGalleryDocId
+        viewModel.pendingGalleryDocId = null
+        if (uris.isNotEmpty()) viewModel.onGalleryImagesPicked(uris, targetDocumentId = targetDocId)
     }
 
     val imagesToPdfLauncher = rememberLauncherForActivityResult(
@@ -247,10 +250,12 @@ private fun DocifyAppRoot(
     }
 
     val saveFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(pendingSaveMime)
+        contract = CreateDocumentWithMimeContract()
     ) { uri ->
-        if (uri != null && pendingSaveDocId > 0L) {
-            viewModel.writeExportToUri(pendingSaveDocId, uri)
+        val targetDocId = viewModel.pendingSaveDocId
+        viewModel.pendingSaveDocId = -1L
+        if (uri != null && targetDocId > 0L) {
+            viewModel.writeExportToUri(targetDocId, uri)
         }
     }
 
@@ -260,9 +265,8 @@ private fun DocifyAppRoot(
                 is UiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
                 is UiEvent.ShareFile -> onShareFile(event.file, event.mimeType, event.title)
                 is UiEvent.RequestSaveFile -> {
-                    pendingSaveDocId = event.docId
-                    pendingSaveMime = event.mimeType
-                    saveFileLauncher.launch(event.suggestedName)
+                    viewModel.pendingSaveDocId = event.docId
+                    saveFileLauncher.launch(event.suggestedName to event.mimeType)
                 }
                 is UiEvent.LaunchGalleryPicker -> {
                     galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -372,7 +376,7 @@ private fun DocifyAppRoot(
                         onQuickScan = { viewModel.startCameraScan(ScanMode.QUICK_SCAN) },
                         onIdCardScan = viewModel::startIdCardWorkflow,
                         onBookScan = { viewModel.startCameraScan(ScanMode.BOOK) },
-                        onImportGallery = { pendingGalleryDocId = null; viewModel.requestGalleryImport() },
+                        onImportGallery = { viewModel.pendingGalleryDocId = null; viewModel.requestGalleryImport() },
                         onImportPdf = viewModel::requestPdfImport,
                         onOpenDocument = viewModel::openDocument,
                         onToggleFavorite = viewModel::toggleFavorite,
@@ -470,7 +474,7 @@ private fun DocifyAppRoot(
                                 viewModel.onCameraPhotoCaptured(file, current.targetDocumentId, current.mode, current.idSide)
                             },
                             onImportClick = {
-                                pendingGalleryDocId = current.targetDocumentId
+                                viewModel.pendingGalleryDocId = current.targetDocumentId
                                 viewModel.requestGalleryImport(current.targetDocumentId)
                             },
                             onOpenDocumentPages = {
@@ -485,11 +489,7 @@ private fun DocifyAppRoot(
                             edit = edit,
                             pendingImportCount = 0,
                             isProcessing = isProcessing,
-                            onQuadChange = { newQuad ->
-                                CornerHandle.entries.forEach { h ->
-                                    if (newQuad[h] != edit.quad[h]) viewModel.updateCorner(h, newQuad[h])
-                                }
-                            },
+                            onQuadChange = viewModel::updateQuad,
                             onAutoDetect = viewModel::autoDetectCropEdges,
                             onFullPage = viewModel::setFullPageCrop,
                             onRotateClockwise = { viewModel.rotatePendingPage(90) },
@@ -547,7 +547,7 @@ private fun DocifyAppRoot(
                                 onDeleteDocument = { viewModel.deleteDocument(doc.id) },
                                 onAddPageCamera = { viewModel.startCameraScan(ScanMode.DOCUMENT, doc.id) },
                                 onAddPageGallery = {
-                                    pendingGalleryDocId = doc.id
+                                    viewModel.pendingGalleryDocId = doc.id
                                     viewModel.requestGalleryImport(doc.id)
                                 },
                                 onOpenExportSheet = { viewModel.openExportSheet(doc.id) },
@@ -560,8 +560,12 @@ private fun DocifyAppRoot(
                                 onMovePage = { from, to -> viewModel.movePage(doc.id, from, to) },
                                 onDeletePage = viewModel::deletePage
                             )
+                        } else if (documentsLoaded) {
+                            LaunchedEffect(current.documentId) { viewModel.navigateToTab(ScreenRoute.Home) }
                         } else {
-                            LaunchedEffect(Unit) { viewModel.navigateToTab(ScreenRoute.Home) }
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
                         }
                     }
 
@@ -607,5 +611,24 @@ private fun DocifyAppRoot(
                 }
             }
         }
+    }
+}
+
+/**
+ * Custom CreateDocument contract that applies the MIME type dynamically at launch time
+ * so PDF, JPG, PNG, and ZIP exports all save with the correct file type.
+ */
+private class CreateDocumentWithMimeContract : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>): Intent {
+        val (suggestedName, mimeType) = input
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, suggestedName)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? {
+        return if (resultCode == Activity.RESULT_OK) intent?.data else null
     }
 }

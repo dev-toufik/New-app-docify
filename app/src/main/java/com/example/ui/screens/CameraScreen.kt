@@ -16,6 +16,8 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -67,7 +69,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,6 +104,7 @@ import com.example.ui.theme.StudioGlass
 import com.example.ui.theme.StudioVoid
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
 @Composable
@@ -197,12 +199,20 @@ private fun CameraCaptureView(
     var showGrid by remember { mutableStateOf(true) }
     var autoCapture by remember { mutableStateOf(autoCaptureDefault) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
-    var stableFrames by remember { mutableIntStateOf(0) }
     var isCapturing by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     var smoothedQuad by remember { mutableStateOf<CropQuad?>(null) }
-    var lastDetectionMs by remember { mutableLongStateOf(0L) }
+    var displayStableFrames by remember { mutableIntStateOf(0) }
+
+    val captureInFlight = remember { AtomicBoolean(false) }
+    val autoCaptureRef = remember { AtomicBoolean(autoCaptureDefault) }
+    val disposedRef = remember { AtomicBoolean(false) }
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+
+    LaunchedEffect(autoCapture) {
+        autoCaptureRef.set(autoCapture)
+    }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -210,6 +220,7 @@ private fun CameraCaptureView(
             .build()
     }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var providerRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -218,8 +229,13 @@ private fun CameraCaptureView(
     }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner) {
+        disposedRef.set(false)
         onDispose {
+            disposedRef.set(true)
+            runCatching { providerRef?.unbindAll() }
+            providerRef = null
+            cameraRef = null
             analysisExecutor.shutdown()
         }
     }
@@ -233,24 +249,34 @@ private fun CameraCaptureView(
     }
 
     fun triggerCapture() {
-        if (cameraError != null || isCapturing) return
+        if (disposedRef.get() || cameraError != null) return
+        if (!captureInFlight.compareAndSet(false, true)) return
         isCapturing = true
-        stableFrames = 0
+        displayStableFrames = 0
         val file = createCaptureFile()
         val snapshotQuad = smoothedQuad
         val outputOptions = ImageCapture.OutputFileOptions.Builder(file).build()
         imageCapture.takePicture(
             outputOptions,
-            ContextCompat.getMainExecutor(context),
+            mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    isCapturing = false
-                    onCaptured(file, snapshotQuad)
+                    captureInFlight.set(false)
+                    if (!disposedRef.get()) {
+                        isCapturing = false
+                        onCaptured(file, snapshotQuad)
+                    } else {
+                        runCatching { file.delete() }
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    isCapturing = false
-                    cameraError = exception.localizedMessage ?: "Capture failed"
+                    captureInFlight.set(false)
+                    runCatching { file.delete() }
+                    if (!disposedRef.get()) {
+                        isCapturing = false
+                        cameraError = exception.localizedMessage ?: "Capture failed"
+                    }
                 }
             }
         )
@@ -259,46 +285,76 @@ private fun CameraCaptureView(
     LaunchedEffect(lifecycleOwner) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
+            if (disposedRef.get()) return@addListener
             runCatching {
                 val provider = future.get()
+                providerRef = provider
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
+                val resolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(480, 640),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
+
+                // Executor-local state avoids concurrent access to Compose Snapshot state
+                var bgLastDetectionMs = 0L
+                var bgStableFrames = 0
+                var bgSmoothedQuad: CropQuad? = null
+
                 val analyzer = ImageAnalysis.Builder()
-                    .setTargetResolution(Size(480, 640))
+                    .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { analysis ->
                         analysis.setAnalyzer(analysisExecutor) { proxy ->
-                            val now = System.currentTimeMillis()
-                            if (now - lastDetectionMs >= 160L) {
-                                lastDetectionMs = now
-                                val detected = analyzeProxyForQuad(proxy)
-                                val prev = smoothedQuad
-                                val next = when {
-                                    detected == null -> null
-                                    prev == null -> detected
-                                    else -> prev.lerpTo(detected, 0.35f)
-                                }
-                                smoothedQuad = next
-                                if (autoCapture && scanMode != ScanMode.BOOK && next != null && prev != null) {
-                                    val delta = next.topLeft.distanceTo(prev.topLeft) +
-                                        next.bottomRight.distanceTo(prev.bottomRight)
-                                    if (delta < 0.035f) {
-                                        stableFrames++
-                                        if (stableFrames >= 7 && !isCapturing) {
-                                            ContextCompat.getMainExecutor(context).execute {
+                            try {
+                                if (disposedRef.get()) return@setAnalyzer
+                                val now = System.currentTimeMillis()
+                                if (now - bgLastDetectionMs >= 160L) {
+                                    bgLastDetectionMs = now
+                                    val detected = analyzeProxyForQuad(proxy)
+                                    val prev = bgSmoothedQuad
+                                    val next = when {
+                                        detected == null -> null
+                                        prev == null -> detected
+                                        else -> prev.lerpTo(detected, 0.35f)
+                                    }
+                                    bgSmoothedQuad = next
+                                    var shouldTrigger = false
+                                    if (autoCaptureRef.get() && scanMode != ScanMode.BOOK && next != null && prev != null && !captureInFlight.get()) {
+                                        val delta = next.topLeft.distanceTo(prev.topLeft) +
+                                            next.bottomRight.distanceTo(prev.bottomRight)
+                                        if (delta < 0.035f) {
+                                            bgStableFrames++
+                                            if (bgStableFrames >= 7) {
+                                                bgStableFrames = 0
+                                                shouldTrigger = true
+                                            }
+                                        } else {
+                                            bgStableFrames = 0
+                                        }
+                                    } else {
+                                        bgStableFrames = 0
+                                    }
+                                    val framesSnapshot = bgStableFrames
+                                    mainExecutor.execute {
+                                        if (!disposedRef.get()) {
+                                            smoothedQuad = next
+                                            displayStableFrames = framesSnapshot
+                                            if (shouldTrigger) {
                                                 triggerCapture()
                                             }
                                         }
-                                    } else {
-                                        stableFrames = 0
                                     }
-                                } else {
-                                    stableFrames = 0
                                 }
+                            } finally {
+                                proxy.close()
                             }
-                            proxy.close()
                         }
                     }
 
@@ -311,9 +367,11 @@ private fun CameraCaptureView(
                     analyzer
                 )
             }.onFailure { err ->
-                cameraError = err.localizedMessage ?: "Camera unavailable on this device"
+                if (!disposedRef.get()) {
+                    cameraError = err.localizedMessage ?: "Camera unavailable on this device"
+                }
             }
-        }, ContextCompat.getMainExecutor(context))
+        }, mainExecutor)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -409,7 +467,7 @@ private fun CameraCaptureView(
                 val modeText = when {
                     scanMode == ScanMode.ID_CARD -> "ID Card · ${if (idSide == "BACK") "Back" else "Front"}"
                     scanMode == ScanMode.BOOK -> "Book Spread — align spine"
-                    detected && autoCapture && stableFrames > 0 -> "Hold steady — capturing..."
+                    detected && autoCapture && displayStableFrames > 0 -> "Hold steady — capturing..."
                     detected -> stringResource(R.string.camera_page_detected)
                     else -> stringResource(R.string.camera_align_hint)
                 }

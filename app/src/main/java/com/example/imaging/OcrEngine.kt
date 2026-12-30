@@ -3,10 +3,12 @@ package com.example.imaging
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Offline on-device OCR using Google ML Kit Text Recognition.
@@ -29,12 +31,12 @@ object OcrEngine {
                         if (cont.isActive) cont.resume(result.text.trim())
                     }
                     .addOnFailureListener { exc ->
-                        if (cont.isActive) cont.resume("")
-                        // Caller still receives empty string or can inspect failure if needed
-                        exc.printStackTrace()
+                        if (cont.isActive) cont.resumeWithException(exc)
                     }
             }
             Result.success(text)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {

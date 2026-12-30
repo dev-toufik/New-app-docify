@@ -110,16 +110,11 @@ fun CropScreen(
         val loaded = withContext(Dispatchers.IO) {
             DocumentProcessor.decodeBitmap(edit.rawImagePath, maxDimension = 1400)
         }
-        val old = previewBitmap
         previewBitmap = loaded
-        if (old != null && old !== loaded) {
-            old.recycle()
-        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            previewBitmap?.recycle()
             previewBitmap = null
         }
     }

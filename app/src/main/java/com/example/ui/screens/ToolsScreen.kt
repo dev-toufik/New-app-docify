@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -261,6 +262,39 @@ private fun ToolGroupSection(
 }
 
 @Composable
+private fun ScrollableDocPickerList(
+    documents: List<ScanDocument>,
+    selectedId: Long?,
+    showPages: Boolean = true,
+    onSelect: (ScanDocument) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        items(documents, key = { it.id }) { doc ->
+            val isSelected = doc.id == selectedId
+            Surface(
+                onClick = { onSelect(doc) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (showPages) "${doc.title} (${doc.pageCount}p)" else doc.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SingleDocPickerDialog(
     title: String,
     documents: List<ScanDocument>,
@@ -272,7 +306,10 @@ private fun SingleDocPickerDialog(
         title = { Text(title) },
         text = {
             if (documents.isEmpty()) Text("No documents saved yet. Scan a document first.")
-            else LazyColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            else LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 items(documents, key = { it.id }) { doc ->
                     TextButton(onClick = { onPick(doc) }, modifier = Modifier.fillMaxWidth()) {
                         Text("${doc.title} (${doc.pageCount}p)", modifier = Modifier.fillMaxWidth())
@@ -293,14 +330,24 @@ private fun MergeDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, on
         onDismissRequest = onDismiss,
         title = { Text("Merge Documents") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Output name") }, singleLine = true)
-                LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    items(documents, key = { it.id }) { doc ->
-                        val checked = doc.id in selected
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Checkbox(checked = checked, onCheckedChange = { if (it) selected.add(doc.id) else selected.remove(doc.id) })
-                            Text("${doc.title} (${doc.pageCount}p)", style = MaterialTheme.typography.bodySmall)
+            if (documents.size < 2) {
+                Text("Save at least 2 documents to merge them into one PDF.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Output name") }, singleLine = true)
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                        items(documents, key = { it.id }) { doc ->
+                            val checked = doc.id in selected
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (checked) selected.remove(doc.id) else selected.add(doc.id) }
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = { if (it) selected.add(doc.id) else selected.remove(doc.id) })
+                                Text("${doc.title} (${doc.pageCount}p)", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
@@ -324,22 +371,26 @@ private fun SplitDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, on
         text = {
             if (eligible.isEmpty()) Text("You need a document with at least 2 pages to split.")
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Selected: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
-                eligible.forEach { d ->
-                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
-                }
+                Text("Select a document:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ScrollableDocPickerList(
+                    documents = eligible,
+                    selectedId = chosen?.id,
+                    onSelect = { chosen = it }
+                )
                 OutlinedTextField(
                     value = splitAfter,
                     onValueChange = { splitAfter = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Split after page #") },
+                    label = { Text("Split after page # (1–${((chosen?.pageCount ?: 2) - 1).coerceAtLeast(1)})") },
                     singleLine = true
                 )
             }
         },
         confirmButton = {
+            val splitNum = splitAfter.toIntOrNull() ?: 0
+            val maxSplit = (chosen?.pageCount ?: 1) - 1
             TextButton(
-                enabled = chosen != null && (splitAfter.toIntOrNull() ?: 0) >= 1,
-                onClick = { chosen?.let { onConfirm(it.id, splitAfter.toIntOrNull() ?: 1) } }
+                enabled = chosen != null && splitNum in 1..maxSplit,
+                onClick = { chosen?.let { onConfirm(it.id, splitNum) } }
             ) { Text("Split") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -357,10 +408,12 @@ private fun ExtractDialog(documents: List<ScanDocument>, onDismiss: () -> Unit, 
         text = {
             if (documents.isEmpty()) Text("No documents saved yet.")
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
-                documents.take(5).forEach { d ->
-                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
-                }
+                Text("Select a document:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ScrollableDocPickerList(
+                    documents = documents,
+                    selectedId = chosen?.id,
+                    onSelect = { chosen = it }
+                )
                 OutlinedTextField(value = pageInput, onValueChange = { pageInput = it }, label = { Text("Pages (e.g. 1,3,4)") }, singleLine = true)
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("New document name") }, singleLine = true)
             }
@@ -385,11 +438,13 @@ private fun CompressDialog(documents: List<ScanDocument>, onDismiss: () -> Unit,
         text = {
             if (documents.isEmpty()) Text("No documents saved yet.")
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
-                documents.take(5).forEach { d ->
-                    TextButton(onClick = { chosen = d }) { Text("${d.title} (${d.pageCount}p)") }
-                }
-                Text("JPEG Quality: ${quality.toInt()}% (lower = smaller file)")
+                Text("Select a document:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ScrollableDocPickerList(
+                    documents = documents,
+                    selectedId = chosen?.id,
+                    onSelect = { chosen = it }
+                )
+                Text("JPEG Quality: ${quality.toInt()}% (lower = smaller file)", style = MaterialTheme.typography.bodySmall)
                 Slider(value = quality, onValueChange = { quality = it }, valueRange = 35f..90f)
             }
         },
@@ -410,10 +465,12 @@ private fun ProtectPdfDialog(documents: List<ScanDocument>, onDismiss: () -> Uni
         text = {
             if (documents.isEmpty()) Text("No documents saved yet.")
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Document: ${chosen?.title ?: ""}", style = MaterialTheme.typography.titleSmall)
-                documents.take(5).forEach { d ->
-                    TextButton(onClick = { chosen = d }) { Text(d.title) }
-                }
+                Text("Select a document:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ScrollableDocPickerList(
+                    documents = documents,
+                    selectedId = chosen?.id,
+                    onSelect = { chosen = it }
+                )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -440,9 +497,12 @@ private fun RenameToolDialog(documents: List<ScanDocument>, onDismiss: () -> Uni
         text = {
             if (documents.isEmpty()) Text("No documents saved yet.")
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                documents.take(5).forEach { d ->
-                    TextButton(onClick = { chosen = d }) { Text(d.title) }
-                }
+                ScrollableDocPickerList(
+                    documents = documents,
+                    selectedId = chosen?.id,
+                    showPages = false,
+                    onSelect = { chosen = it }
+                )
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("New name") }, singleLine = true)
             }
         },

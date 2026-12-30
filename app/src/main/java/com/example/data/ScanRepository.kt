@@ -292,6 +292,54 @@ class ScanRepository(
         docId
     }
 
+    /**
+     * Creates a document from explicit (rawFile, processedFile, sideLabel) tuples
+     * so original un-filtered photos remain available for re-editing.
+     */
+    suspend fun createDocumentFromPagePairs(
+        title: String,
+        pages: List<Triple<File, File, String>>,
+        docType: DocType = DocType.DOCUMENT,
+        isSensitive: Boolean = false,
+        filter: ScanFilter = ScanFilter.ORIGINAL,
+        folderId: Long? = null
+    ): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val docId = dao.insertDocument(
+            DocumentEntity(
+                title = title.trim().take(120).ifEmpty { defaultDocumentTitle(docType, now) },
+                folderId = folderId,
+                docType = docType.name,
+                isSensitive = isSensitive,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val dir = documentDir(docId)
+        pages.forEachIndexed { idx, (rawFile, procFile, side) ->
+            val stamp = "${now}_${idx}_${(100..999).random()}"
+            val rawDest = File(dir, "page_${stamp}_raw.jpg")
+            val procDest = File(dir, "page_${stamp}_proc.jpg")
+            copyOrKeep(rawFile, rawDest)
+            copyOrKeep(procFile, procDest)
+            dao.insertPage(
+                PageEntity(
+                    documentId = docId,
+                    orderIndex = idx,
+                    rawImagePath = rawDest.absolutePath,
+                    processedImagePath = procDest.absolutePath,
+                    tlX = 0f, tlY = 0f, trX = 1f, trY = 0f,
+                    brX = 1f, brY = 1f, blX = 0f, blY = 1f,
+                    filterName = filter.name,
+                    clarity = 0.55f,
+                    sideLabel = side,
+                    createdAt = now
+                )
+            )
+        }
+        docId
+    }
+
     suspend fun duplicatePage(page: ScanPage): Long = withContext(Dispatchers.IO) {
         val dir = documentDir(page.documentId)
         val now = System.currentTimeMillis()
@@ -401,10 +449,10 @@ class ScanRepository(
         newRotation: Int
     ) = withContext(Dispatchers.IO) {
         val dir = documentDir(page.documentId)
-        val dest = File(dir, "page_${System.currentTimeMillis()}_proc.jpg")
+        val dest = File(dir, "page_${System.currentTimeMillis()}_${(100..999).random()}_proc.jpg")
         copyOrKeep(File(newProcessedPath), dest)
         if (newProcessedPath.startsWith(stagingDir.absolutePath)) deleteQuietly(newProcessedPath)
-        deleteQuietly(page.processedImagePath)
+        if (page.processedImagePath != dest.absolutePath) deleteQuietly(page.processedImagePath)
         dao.updatePage(
             PageEntity(
                 id = page.id,
