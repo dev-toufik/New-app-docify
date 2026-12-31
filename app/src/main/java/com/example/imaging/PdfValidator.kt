@@ -19,7 +19,7 @@ sealed class PdfOpenValidation {
 object PdfValidator {
 
     private val PDF_MAGIC = byteArrayOf('%'.code.toByte(), 'P'.code.toByte(), 'D'.code.toByte(), 'F'.code.toByte(), '-'.code.toByte())
-    private const val HEADER_SCAN_LIMIT = 1024
+    private const val HEADER_SCAN_LIMIT = 2048
 
     fun hasPdfHeader(file: File): Boolean {
         if (!file.exists() || !file.isFile || file.length() < PDF_MAGIC.size) return false

@@ -520,31 +520,57 @@ object PdfExporter {
     ): List<File> = withContext(Dispatchers.IO) {
         outputDir.mkdirs()
         val tempPdf = File(outputDir, "import_${System.currentTimeMillis()}.pdf")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(tempPdf).use { output -> input.copyTo(output) }
-        } ?: return@withContext emptyList()
+        val copied = try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempPdf).use { output -> input.copyTo(output) }
+                tempPdf.exists() && tempPdf.length() > 0L
+            } ?: false
+        } catch (_: Throwable) {
+            runCatching { tempPdf.delete() }
+            false
+        }
+        if (!copied) {
+            runCatching { tempPdf.delete() }
+            return@withContext emptyList()
+        }
 
         val resultFiles = mutableListOf<File>()
         try {
             ParcelFileDescriptor.open(tempPdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
-                    for (i in 0 until renderer.pageCount.coerceAtMost(80)) {
-                        renderer.openPage(i).use { pdfPage ->
-                            val scale = maxDimension.toFloat() / maxOf(pdfPage.width, pdfPage.height).coerceAtLeast(1)
-                            val w = (pdfPage.width * scale).toInt().coerceAtLeast(120)
-                            val h = (pdfPage.height * scale).toInt().coerceAtLeast(120)
-                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                            bmp.eraseColor(Color.WHITE)
-                            pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val outFile = File(outputDir, "pdf_p${i}_${System.currentTimeMillis()}.jpg")
-                            DocumentProcessor.saveJpeg(bmp, outFile, quality = 90)
-                            bmp.recycle()
-                            resultFiles.add(outFile)
+                    val pageLimit = renderer.pageCount.coerceAtMost(80)
+                    for (i in 0 until pageLimit) {
+                        var rendered = false
+                        var targetDim = maxDimension.coerceIn(480, 2000)
+                        repeat(2) {
+                            if (rendered) return@repeat
+                            try {
+                                renderer.openPage(i).use { pdfPage ->
+                                    val pw = pdfPage.width.coerceAtLeast(1)
+                                    val ph = pdfPage.height.coerceAtLeast(1)
+                                    val scale = targetDim.toFloat() / maxOf(pw, ph)
+                                    val w = (pw * scale).toInt().coerceIn(120, 2000)
+                                    val h = (ph * scale).toInt().coerceIn(120, 2400)
+                                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    try {
+                                        bmp.eraseColor(Color.WHITE)
+                                        pdfPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        val outFile = File(outputDir, "pdf_p${i}_${System.currentTimeMillis()}.jpg")
+                                        DocumentProcessor.saveJpeg(bmp, outFile, quality = 90)
+                                        resultFiles.add(outFile)
+                                        rendered = true
+                                    } finally {
+                                        bmp.recycle()
+                                    }
+                                }
+                            } catch (_: OutOfMemoryError) {
+                                targetDim = (targetDim * 0.6f).toInt().coerceAtLeast(480)
+                            }
                         }
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             resultFiles.forEach { runCatching { it.delete() } }
             return@withContext emptyList()
         } finally {

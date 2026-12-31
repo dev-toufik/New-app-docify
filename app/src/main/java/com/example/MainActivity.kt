@@ -135,7 +135,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingPdfIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingPdfIntent(intent)
+        }
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -206,6 +208,12 @@ class MainActivity : FragmentActivity() {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 startActivity(Intent.createChooser(intent, "Share $title"))
+                            }.onFailure {
+                                android.widget.Toast.makeText(
+                                    this@MainActivity,
+                                    "Could not share this file. Try saving a copy first.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     )
@@ -223,8 +231,10 @@ class MainActivity : FragmentActivity() {
     private fun handleIncomingPdfIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data ?: return
-            val mime = intent.type ?: contentResolver.getType(uri)
-            if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
+            val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+            if (mime.equals("application/pdf", ignoreCase = true) ||
+                uri.toString().lowercase().contains(".pdf")
+            ) {
                 viewModel.openPdfInViewer(uri)
             }
         }
@@ -802,6 +812,7 @@ private fun DocifyAppRoot(
                                 onExportPng = { viewModel.exportCurrentPreviewAsImage(asPng = true) },
                                 onShareLongImage = viewModel::shareCurrentPreviewAsLongImage,
                                 isStandaloneViewer = preview.isStandaloneViewer,
+                                previewKey = preview.previewId,
                                 onBack = viewModel::goBackFromSubScreen
                             )
                         } else {

@@ -109,7 +109,8 @@ data class PdfPreviewState(
     val layoutLabel: String,
     val returnRoute: ScreenRoute,
     val pageLayout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE,
-    val isStandaloneViewer: Boolean = false
+    val isStandaloneViewer: Boolean = false,
+    val previewId: Long = System.nanoTime()
 )
 
 sealed interface UiEvent {
@@ -871,6 +872,14 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             setBusy(true, "Opening PDF...")
             val ctx = getApplication<Application>()
             val staged = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cutoff = System.currentTimeMillis() - 3_600_000L
+                    repository.stagingDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith("viewer_") && f.name.endsWith(".pdf") && f.lastModified() < cutoff) {
+                            f.delete()
+                        }
+                    }
+                }
                 com.example.imaging.PdfValidator.stagePdfUri(ctx, uri, repository.stagingDir)
             }
             setBusy(false)

@@ -90,13 +90,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.imaging.PdfOpenValidation
 import com.example.imaging.PdfValidator
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 private data class PdfPageMetrics(
     val widthPt: Int,
@@ -106,24 +110,41 @@ private data class PdfPageMetrics(
         get() = (widthPt.toFloat() / heightPt.coerceAtLeast(1)).coerceIn(0.35f, 2.8f)
 }
 
+private val NEXT_PDF_SESSION_ID = AtomicLong(1L)
+private val PDF_CLOSE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
 /**
- * Thread-safe native PdfRenderer session with a bounded LRU bitmap cache so even
- * 100+ page or high-resolution PDFs open smoothly without OutOfMemoryError crashes.
+ * Thread-safe native PdfRenderer session with mutex-serialized rendering AND closing,
+ * lazy page dimension probing, and a bounded LRU bitmap cache so large or malformed PDFs
+ * never trigger native SIGSEGV or OutOfMemoryError crashes.
  */
 private class SafePdfSession(
     private val pfd: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
-    val pageMetrics: List<PdfPageMetrics>
+    val pageCount: Int,
+    initialMetrics: Map<Int, PdfPageMetrics>
 ) : Closeable {
+    val sessionId: Long = NEXT_PDF_SESSION_ID.getAndIncrement()
     private val mutex = Mutex()
     @Volatile
     private var closed = false
+    @Volatile
+    private var nativeClosed = false
 
-    val pageCount: Int get() = pageMetrics.size
+    private val metricsLock = Any()
+    private val metricsMap = HashMap<Int, PdfPageMetrics>(initialMetrics)
+
+    fun metricsFor(index: Int): PdfPageMetrics = synchronized(metricsLock) {
+        metricsMap[index] ?: PdfPageMetrics(595, 842)
+    }
+
+    private fun storeMetrics(index: Int, metrics: PdfPageMetrics) = synchronized(metricsLock) {
+        metricsMap[index] = metrics
+    }
 
     private val cacheBytes: Int = run {
         val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
-        (maxKb / 8).coerceIn(8 * 1024, 28 * 1024)
+        (maxKb / 10).coerceIn(6 * 1024, 18 * 1024)
     }
 
     private val bitmapCache = object : LruCache<Int, Bitmap>(cacheBytes) {
@@ -135,52 +156,70 @@ private class SafePdfSession(
         return if (bmp != null && !bmp.isRecycled) bmp else null
     }
 
-    suspend fun renderPage(index: Int, maxRenderDim: Int = 1400): Result<Bitmap> =
+    suspend fun renderPage(index: Int, maxRenderDim: Int = 1280): Result<Pair<Bitmap, PdfPageMetrics>> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                if (closed) {
+                if (closed || nativeClosed) {
                     return@withContext Result.failure(IllegalStateException("PDF viewer closed"))
                 }
                 if (index !in 0 until pageCount) {
                     return@withContext Result.failure(IndexOutOfBoundsException("Page $index out of range"))
                 }
-                getCachedPage(index)?.let { return@withContext Result.success(it) }
+                getCachedPage(index)?.let {
+                    return@withContext Result.success(it to metricsFor(index))
+                }
 
-                val metrics = pageMetrics[index]
-                var targetMax = maxRenderDim
+                var targetMax = maxRenderDim.coerceIn(600, 1600)
                 var lastErr: Throwable? = null
-                repeat(2) {
+                val attempts = intArrayOf(targetMax, (targetMax * 0.7f).toInt().coerceAtLeast(720), 560)
+                for (dim in attempts) {
+                    if (closed || nativeClosed) {
+                        return@withContext Result.failure(IllegalStateException("PDF viewer closed"))
+                    }
                     try {
-                        val rendered = renderer.openPage(index).use { page ->
-                            val scale = targetMax.toFloat() / maxOf(metrics.widthPt, metrics.heightPt).coerceAtLeast(1)
-                            val w = (metrics.widthPt * scale).toInt().coerceIn(220, 2200)
-                            val h = (metrics.heightPt * scale).toInt().coerceIn(220, 2600)
+                        val renderedPair = renderer.openPage(index).use { page ->
+                            val pw = page.width.coerceAtLeast(1)
+                            val ph = page.height.coerceAtLeast(1)
+                            val m = PdfPageMetrics(pw, ph)
+                            storeMetrics(index, m)
+                            val scale = dim.toFloat() / maxOf(pw, ph)
+                            val w = (pw * scale).toInt().coerceIn(180, 1800)
+                            val h = (ph * scale).toInt().coerceIn(180, 2200)
                             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                             bmp.eraseColor(AndroidColor.WHITE)
                             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bmp
+                            bmp to m
                         }
-                        bitmapCache.put(index, rendered)
-                        return@withContext Result.success(rendered)
+                        bitmapCache.put(index, renderedPair.first)
+                        return@withContext Result.success(renderedPair)
                     } catch (oom: OutOfMemoryError) {
                         lastErr = oom
                         bitmapCache.evictAll()
-                        targetMax = (targetMax * 0.6f).toInt().coerceAtLeast(640)
-                    } catch (e: Exception) {
-                        lastErr = e
-                        return@withContext Result.failure(e)
+                    } catch (t: Throwable) {
+                        lastErr = t
+                        return@withContext Result.failure(t)
                     }
                 }
                 Result.failure(lastErr ?: IllegalStateException("Could not render page ${index + 1}"))
             }
         }
 
+    /**
+     * Marks the session closed immediately and releases native PdfRenderer/PFD handles
+     * ONLY after acquiring [mutex] off the main thread so an in-flight render can never SIGSEGV.
+     */
     override fun close() {
         if (closed) return
         closed = true
-        runCatching { bitmapCache.evictAll() }
-        runCatching { renderer.close() }
-        runCatching { pfd.close() }
+        PDF_CLOSE_SCOPE.launch {
+            mutex.withLock {
+                if (nativeClosed) return@withLock
+                nativeClosed = true
+                runCatching { bitmapCache.evictAll() }
+                runCatching { renderer.close() }
+                runCatching { pfd.close() }
+            }
+        }
     }
 
     companion object {
@@ -198,31 +237,34 @@ private class SafePdfSession(
                 renderer = PdfRenderer(pfd)
                 val count = renderer.pageCount
                 if (count <= 0) {
-                    renderer.close()
-                    pfd.close()
+                    runCatching { renderer.close() }
+                    runCatching { pfd.close() }
                     return@withContext Result.failure(
                         IllegalArgumentException("This PDF contains no readable pages.")
                     )
                 }
-                val metrics = ArrayList<PdfPageMetrics>(count)
-                for (i in 0 until count) {
+                // Probe only the first few pages eagerly so huge PDFs open instantaneously
+                // and malformed later pages never stall or crash initial loading.
+                val initialMetrics = HashMap<Int, PdfPageMetrics>()
+                val probeCount = count.coerceAtMost(6)
+                for (i in 0 until probeCount) {
                     val m = try {
                         renderer.openPage(i).use { p ->
                             PdfPageMetrics(p.width.coerceAtLeast(1), p.height.coerceAtLeast(1))
                         }
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         PdfPageMetrics(595, 842)
                     }
-                    metrics.add(m)
+                    initialMetrics[i] = m
                 }
-                Result.success(SafePdfSession(pfd, renderer, metrics))
+                Result.success(SafePdfSession(pfd, renderer, count, initialMetrics))
             } catch (_: SecurityException) {
                 runCatching { renderer?.close() }
                 runCatching { pfd?.close() }
                 Result.failure(
-                    SecurityException("This PDF is password-protected or restricted and cannot be viewed without unlocking it first.")
+                    SecurityException("This PDF is password-protected or restricted. Use Save or Share to open it in a password-capable viewer.")
                 )
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 runCatching { renderer?.close() }
                 runCatching { pfd?.close() }
                 Result.failure(
@@ -250,6 +292,7 @@ fun PdfPreviewScreen(
     onBack: () -> Unit,
     onShareLongImage: (() -> Unit)? = null,
     isStandaloneViewer: Boolean = false,
+    previewKey: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -258,14 +301,17 @@ fun PdfPreviewScreen(
     val listState = rememberLazyListState()
 
     var reloadToken by remember { mutableIntStateOf(0) }
-    var session by remember(pdfFile.absolutePath, pdfFile.lastModified(), reloadToken) {
+    var session by remember(pdfFile.absolutePath, previewKey, reloadToken) {
         mutableStateOf<SafePdfSession?>(null)
     }
-    var isLoading by remember(pdfFile.absolutePath, pdfFile.lastModified(), reloadToken) {
+    var isLoading by remember(pdfFile.absolutePath, previewKey, reloadToken) {
         mutableStateOf(true)
     }
-    var errorMsg by remember(pdfFile.absolutePath, pdfFile.lastModified(), reloadToken) {
+    var errorMsg by remember(pdfFile.absolutePath, previewKey, reloadToken) {
         mutableStateOf<String?>(null)
+    }
+    var isPasswordProtected by remember(pdfFile.absolutePath, previewKey, reloadToken) {
+        mutableStateOf(false)
     }
 
     // Pinch-to-zoom & pan state
@@ -275,9 +321,10 @@ fun PdfPreviewScreen(
     var jumpInput by remember { mutableStateOf("") }
 
     val transformableState = rememberTransformableState { zoomChange, offsetChange, _ ->
+        if (!zoomChange.isFinite() || zoomChange <= 0f) return@rememberTransformableState
         val nextScale = (zoomScale * zoomChange).coerceIn(1f, 4f)
         zoomScale = nextScale
-        panOffset = if (nextScale <= 1.01f) {
+        panOffset = if (nextScale <= 1.01f || !offsetChange.x.isFinite() || !offsetChange.y.isFinite()) {
             Offset.Zero
         } else {
             Offset(
@@ -287,15 +334,21 @@ fun PdfPreviewScreen(
         }
     }
 
-    LaunchedEffect(pdfFile.absolutePath, pdfFile.lastModified(), reloadToken) {
+    LaunchedEffect(pdfFile.absolutePath, previewKey, reloadToken) {
         isLoading = true
         errorMsg = null
+        isPasswordProtected = false
         zoomScale = 1f
         panOffset = Offset.Zero
         val opened = SafePdfSession.open(pdfFile)
         opened.onSuccess { s ->
-            session = s
+            if (isActive) {
+                session = s
+            } else {
+                s.close()
+            }
         }.onFailure { err ->
+            isPasswordProtected = err is SecurityException
             errorMsg = err.localizedMessage ?: "Unable to open this PDF file."
         }
         isLoading = false
@@ -396,7 +449,7 @@ fun PdfPreviewScreen(
                     ) {
                         Button(
                             onClick = onSavePdf,
-                            enabled = pageCount > 0,
+                            enabled = pageCount > 0 || isPasswordProtected,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pdf_preview_save")
                         ) {
@@ -406,7 +459,7 @@ fun PdfPreviewScreen(
                         }
                         OutlinedButton(
                             onClick = onSharePdf,
-                            enabled = pageCount > 0,
+                            enabled = pageCount > 0 || isPasswordProtected,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pdf_preview_share")
                         ) {
@@ -572,14 +625,12 @@ fun PdfPreviewScreen(
                         ) {
                             items(
                                 count = activeSession.pageCount,
-                                key = { index -> "${pdfFile.absolutePath}_${reloadToken}_p$index" }
+                                key = { index -> "${activeSession.sessionId}_p$index" }
                             ) { index ->
-                                val metrics = activeSession.pageMetrics[index]
                                 PdfLazyPageCard(
                                     session = activeSession,
                                     pageIndex = index,
-                                    totalPages = activeSession.pageCount,
-                                    metrics = metrics
+                                    totalPages = activeSession.pageCount
                                 )
                             }
                         }
@@ -720,21 +771,26 @@ fun PdfPreviewScreen(
 private fun PdfLazyPageCard(
     session: SafePdfSession,
     pageIndex: Int,
-    totalPages: Int,
-    metrics: PdfPageMetrics
+    totalPages: Int
 ) {
-    var bitmap by remember(session, pageIndex) { mutableStateOf(session.getCachedPage(pageIndex)) }
-    var pageError by remember(session, pageIndex) { mutableStateOf<String?>(null) }
+    var bitmap by remember(session.sessionId, pageIndex) { mutableStateOf(session.getCachedPage(pageIndex)) }
+    var metrics by remember(session.sessionId, pageIndex) { mutableStateOf(session.metricsFor(pageIndex)) }
+    var pageError by remember(session.sessionId, pageIndex) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(session, pageIndex) {
+    LaunchedEffect(session.sessionId, pageIndex) {
         if (bitmap == null) {
             pageError = null
             val res = session.renderPage(pageIndex)
-            res.onSuccess { bmp -> bitmap = bmp }
-                .onFailure { err -> pageError = err.localizedMessage ?: "Failed to render page" }
+            res.onSuccess { (bmp, measured) ->
+                metrics = measured
+                bitmap = bmp
+            }.onFailure { err ->
+                pageError = err.localizedMessage ?: "Failed to render page"
+            }
         }
     }
 
+    val currentBmp = bitmap
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -771,8 +827,8 @@ private fun PdfLazyPageCard(
                 .shadow(4.dp, RoundedCornerShape(10.dp))
         ) {
             when {
-                bitmap != null && !bitmap!!.isRecycled -> Image(
-                    bitmap = bitmap!!.asImageBitmap(),
+                currentBmp != null && !currentBmp.isRecycled -> Image(
+                    bitmap = currentBmp.asImageBitmap(),
                     contentDescription = "PDF page ${pageIndex + 1}",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
