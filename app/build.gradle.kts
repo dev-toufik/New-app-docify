@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "Dev.Ani"
+    applicationId = "com.aistudio.folioscan.kqvrxm"
     minSdk = 24
     targetSdk = 37
     versionCode = 1
