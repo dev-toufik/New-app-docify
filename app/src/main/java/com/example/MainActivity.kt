@@ -14,6 +14,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.DocumentScanner
@@ -222,11 +225,11 @@ private fun AppLockGateScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Lock,
-                contentDescription = "App locked",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp)
+            Image(
+                painter = painterResource(id = R.drawable.ic_docify_logo),
+                contentDescription = "Docify logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(76.dp)
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text("Docify is locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

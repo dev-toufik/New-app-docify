@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -58,9 +59,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.cloud.BackupProgress
 import com.example.cloud.BackupSummaryStats
 import com.example.cloud.CloudDocumentSummary
@@ -114,13 +118,25 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "Docify · Scan. Clean. Save.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_docify_logo),
+                    contentDescription = "Docify logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(40.dp)
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Docify · Scan. Clean. Save.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -406,11 +422,29 @@ fun SettingsScreen(
             onDismissRequest = { showAboutDialog = false },
             title = { Text("About Docify") },
             text = {
-                Text(
-                    "Docify — Scan. Clean. Save.\nVersion 1.0 (Free Edition)\n\n" +
-                        "A fast, private, completely free Android document scanner and PDF toolkit built with Kotlin & Jetpack Compose.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(120.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_docify_logo_full),
+                            contentDescription = "Docify logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(8.dp)
+                        )
+                    }
+                    Text(
+                        "Docify — Scan. Clean. Save.\nVersion 1.0 (Free Edition)\n\n" +
+                            "A fast, private, completely free Android document scanner and PDF toolkit built with Kotlin & Jetpack Compose.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             },
             confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("Close") } }
         )

@@ -148,10 +148,8 @@ fun HomeScreen(
                     Image(
                         painter = painterResource(id = R.drawable.ic_docify_logo),
                         contentDescription = "Docify logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(38.dp)
                     )
                     Column {
                         Text(
