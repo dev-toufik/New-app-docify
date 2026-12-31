@@ -13,12 +13,11 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.folioscan.kqvrxm"
+    applicationId = "Dev.Ani"
     minSdk = 24
     targetSdk = 37
     versionCode = 1
     versionName = "1.0"
-
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
