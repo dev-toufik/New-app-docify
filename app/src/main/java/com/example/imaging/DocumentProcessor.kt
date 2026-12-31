@@ -216,10 +216,13 @@ object DocumentProcessor {
         bwThreshold: Float = 0.5f
     ): Bitmap = when (filter) {
         ScanFilter.ORIGINAL -> src
+        ScanFilter.LIGHTEN -> applyLighten(src, clarity)
+        ScanFilter.AUTO -> applyAuto(src, clarity)
+        ScanFilter.HD_CLEAR -> applyHdClear(src, clarity)
+        ScanFilter.BLACK_AND_WHITE -> applyHardBlackAndWhite(src, bwThreshold)
+        ScanFilter.BLACK -> applyPureBlack(src, clarity)
         ScanFilter.MAGIC_COLOR -> applyMagicColor(src, clarity)
         ScanFilter.GRAYSCALE -> applyCleanGrayscale(src, clarity)
-        ScanFilter.BLACK_AND_WHITE -> applyHardBlackAndWhite(src, bwThreshold)
-        ScanFilter.LIGHTEN -> applyLighten(src, clarity)
         ScanFilter.ENHANCE -> applyEnhance(src, clarity)
         ScanFilter.DOCUMENT -> applyDocumentLook(src, clarity)
         ScanFilter.NO_SHADOW -> applyNoShadow(src, clarity)
@@ -669,6 +672,38 @@ object DocumentProcessor {
             val p = pixels[i]
             pixels[i] = (0xFF shl 24) or (lut[(p shr 16) and 0xFF] shl 16) or (lut[(p shr 8) and 0xFF] shl 8) or lut[p and 0xFF]
         }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Auto: balanced shadow removal + gentle color/ink enhancement for everyday documents. */
+    fun applyAuto(src: Bitmap, clarity: Float): Bitmap {
+        val flattened = applyNoShadow(src, clarity)
+        val sharpened = applySharpness(flattened, 0.18f + clarity.coerceIn(0f, 1f) * 0.2f)
+        if (sharpened !== flattened) flattened.recycle()
+        return sharpened
+    }
+
+    /** HD Clear: crisp white background with sharp dark ink while preserving natural readability. */
+    fun applyHdClear(src: Bitmap, clarity: Float): Bitmap {
+        val doc = applyDocumentLook(src, (clarity + 0.25f).coerceIn(0f, 1f))
+        val sharp = applySharpness(doc, 0.36f + clarity.coerceIn(0f, 1f) * 0.24f)
+        if (sharp !== doc) doc.recycle()
+        return sharp
+    }
+
+    /** Black: deep high-contrast monochrome ink for sharp receipts, forms, and printouts. */
+    fun applyPureBlack(src: Bitmap, clarity: Float): Bitmap {
+        val adaptive = applyCrispBlackAndWhite(src, (clarity + 0.2f).coerceIn(0f, 1f))
+        val w = adaptive.width
+        val h = adaptive.height
+        val pixels = IntArray(w * h)
+        adaptive.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val v = pixels[i] and 0xFF
+            val out = if (v >= 176) 255 else 0
+            pixels[i] = (0xFF shl 24) or (out shl 16) or (out shl 8) or out
+        }
+        adaptive.recycle()
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 

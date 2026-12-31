@@ -107,7 +107,7 @@ class ExampleUnitTest {
         assertEquals(ScanFilter.NO_SHADOW, ScanFilter.fromStored("BACKGROUND_CLEANUP"))
         assertEquals(ScanFilter.BLACK_AND_WHITE, ScanFilter.fromStored("BLACK_AND_WHITE"))
         assertEquals(ScanFilter.MAGIC_COLOR, ScanFilter.fromStored("UNKNOWN_FILTER"))
-        assertEquals(9, ScanFilter.entries.size)
+        assertEquals(12, ScanFilter.entries.size)
     }
 
     @Test

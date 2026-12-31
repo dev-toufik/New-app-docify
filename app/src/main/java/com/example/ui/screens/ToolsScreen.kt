@@ -97,6 +97,7 @@ fun ToolsScreen(
     onCopyText: (String) -> Unit,
     onImagesToPdf: () -> Unit,
     onImportPdf: () -> Unit,
+    onOpenPdfViewer: () -> Unit = {},
     onMerge: (List<Long>, String) -> Unit,
     onSplit: (Long, Int) -> Unit,
     onCompress: (Long, Int) -> Unit,
@@ -156,7 +157,8 @@ fun ToolsScreen(
                     ToolRowItem("Signature Studio", "Draw, save & reuse transparent PNG signatures", Icons.Outlined.Draw, "tool_signature_studio", onOpenSignatureStudio),
                     ToolRowItem("Recognize Text (OCR)", "Quick offline scan text readout", Icons.Outlined.TextFields, "tool_ocr") { activeDialog = ActiveToolDialog.OCR },
                     ToolRowItem("Images to PDF", "Combine gallery photos into a PDF", Icons.Outlined.PhotoLibrary, "tool_images_to_pdf", onImagesToPdf),
-                    ToolRowItem("Import Existing PDF", "Open and edit a PDF from device", Icons.Outlined.PictureAsPdf, "tool_import_pdf", onImportPdf)
+                    ToolRowItem("Open PDF Viewer", "View any PDF with zoom & page navigation", Icons.Outlined.PictureAsPdf, "tool_open_pdf_viewer", onOpenPdfViewer),
+                    ToolRowItem("Import Existing PDF", "Convert PDF pages into an editable scan", Icons.Outlined.PictureAsPdf, "tool_import_pdf", onImportPdf)
                 )
             )
         }

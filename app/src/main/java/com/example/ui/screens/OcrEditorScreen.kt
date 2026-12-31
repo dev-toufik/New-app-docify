@@ -203,6 +203,13 @@ fun OcrEditorScreen(
             }
         }
 
+        Text(
+            text = "On-device ML Kit OCR · Supports English & Latin; Bengali recognition depends on device model and scan sharpness.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+        )
+
         AnimatedVisibility(visible = showFindBar) {
             GlassCard(
                 modifier = Modifier

@@ -140,14 +140,17 @@ data class CropQuad(
 }
 
 /**
- * Complete 9-mode professional scanner filter suite with legacy DB migration.
+ * Complete 12-mode professional scanner filter suite with legacy DB migration.
  */
 enum class ScanFilter(val displayLabel: String) {
     ORIGINAL("Original"),
+    LIGHTEN("Lighten"),
+    AUTO("Auto"),
+    HD_CLEAR("HD Clear"),
+    BLACK_AND_WHITE("Black & White"),
+    BLACK("Black"),
     MAGIC_COLOR("Magic Color"),
     GRAYSCALE("Grayscale"),
-    BLACK_AND_WHITE("B&W"),
-    LIGHTEN("Lighten"),
     ENHANCE("Enhance"),
     DOCUMENT("Document"),
     NO_SHADOW("No Shadow"),

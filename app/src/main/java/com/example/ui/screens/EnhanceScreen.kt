@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Compare
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.Check
@@ -106,6 +108,8 @@ fun EnhanceScreen(
     onResetToOriginal: () -> Unit,
     onSavePage: () -> Unit,
     onBack: () -> Unit,
+    onRotateLeft: () -> Unit = {},
+    onOpenCrop: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -148,6 +152,22 @@ fun EnhanceScreen(
                 }
                 IconButton(onClick = onResetToOriginal, modifier = Modifier.testTag("enhance_reset_button")) {
                     Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset original", tint = Color.White)
+                }
+                if (onOpenCrop != null) {
+                    IconButton(onClick = onOpenCrop, modifier = Modifier.testTag("enhance_crop_button")) {
+                        Icon(
+                            Icons.Outlined.Crop,
+                            contentDescription = "Crop page",
+                            tint = Color.White
+                        )
+                    }
+                }
+                IconButton(onClick = onRotateLeft, modifier = Modifier.testTag("enhance_rotate_left_button")) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.RotateLeft,
+                        contentDescription = "Rotate left",
+                        tint = Color.White
+                    )
                 }
                 IconButton(onClick = onRotateRight, modifier = Modifier.testTag("enhance_rotate_button")) {
                     Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate right", tint = Color.White)
@@ -297,7 +317,7 @@ fun EnhanceScreen(
                 Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(activeParam.label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-                        Text(labelText, color = Color(0xFF60A5FA), style = MaterialTheme.typography.labelMedium)
+                        Text(labelText, color = com.example.ui.theme.ScannerAccentLight, style = MaterialTheme.typography.labelMedium)
                     }
                     Slider(
                         value = value.coerceIn(range.start, range.endInclusive),

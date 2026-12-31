@@ -120,6 +120,7 @@ fun DocumentScreen(
     onMarkupPage: (ScanPage) -> Unit = {},
     onSignPage: (ScanPage) -> Unit = {},
     onSetCategory: (DocumentCategory) -> Unit = {},
+    onShareLongImage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -207,6 +208,11 @@ fun DocumentScreen(
                                     text = { Text("Add from Gallery") },
                                     leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null) },
                                     onClick = { showMoreMenu = false; onAddPageGallery() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share as Long Image") },
+                                    leadingIcon = { Icon(Icons.Outlined.IosShare, null) },
+                                    onClick = { showMoreMenu = false; onShareLongImage() }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Duplicate Document") },

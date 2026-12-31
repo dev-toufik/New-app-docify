@@ -437,6 +437,79 @@ object PdfExporter {
     }
 
     /**
+     * Stitches multiple pages vertically into one crisp long JPEG image with strict height/width
+     * caps so Android never hits OutOfMemoryError or GPU texture limits.
+     */
+    suspend fun exportLongImage(
+        pages: List<ScanPage>,
+        outputFile: File,
+        targetWidth: Int = 1080,
+        quality: Int = 88
+    ): File? = withContext(Dispatchers.IO) {
+        val ordered = pages.sortedBy { it.orderIndex }
+        if (ordered.isEmpty()) return@withContext null
+
+        val maxTotalHeight = 14_000
+        val gapPx = 20
+        val safeWidth = targetWidth.coerceIn(480, 1440)
+
+        // First pass: measure aspect ratios without decoding full bitmaps
+        val dims = ordered.mapNotNull { page ->
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(page.processedImagePath, opts)
+            if (opts.outWidth > 0 && opts.outHeight > 0) {
+                page.processedImagePath to (opts.outWidth to opts.outHeight)
+            } else null
+        }
+        if (dims.isEmpty()) return@withContext null
+
+        val rawScaledHeights = dims.map { (_, wh) ->
+            ((wh.second.toFloat() / wh.first.coerceAtLeast(1)) * safeWidth).toInt().coerceAtLeast(120)
+        }
+        val totalGap = gapPx * (dims.size - 1).coerceAtLeast(0)
+        val rawTotalHeight = rawScaledHeights.sum() + totalGap
+        val heightScale = if (rawTotalHeight > maxTotalHeight) {
+            (maxTotalHeight - totalGap).coerceAtLeast(240).toFloat() / rawScaledHeights.sum().coerceAtLeast(1)
+        } else 1f
+
+        val finalWidth = (safeWidth * heightScale).toInt().coerceAtLeast(360)
+        val scaledHeights = rawScaledHeights.map { (it * heightScale).toInt().coerceAtLeast(80) }
+        val finalHeight = (scaledHeights.sum() + totalGap).coerceAtMost(maxTotalHeight)
+
+        val canvasBitmap = try {
+            Bitmap.createBitmap(finalWidth, finalHeight, Bitmap.Config.RGB_565)
+        } catch (_: OutOfMemoryError) {
+            return@withContext null
+        }
+
+        try {
+            val canvas = android.graphics.Canvas(canvasBitmap)
+            canvas.drawColor(Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            var y = 0
+            dims.forEachIndexed { idx, (path, _) ->
+                val bmp = DocumentProcessor.decodeBitmap(path, maxDimension = maxOf(finalWidth, scaledHeights[idx]).coerceAtLeast(480))
+                if (bmp != null) {
+                    try {
+                        val dest = android.graphics.Rect(0, y, finalWidth, y + scaledHeights[idx])
+                        canvas.drawBitmap(bmp, null, dest, paint)
+                    } finally {
+                        bmp.recycle()
+                    }
+                }
+                y += scaledHeights[idx] + gapPx
+            }
+            outputFile.parentFile?.mkdirs()
+            DocumentProcessor.saveJpeg(canvasBitmap, outputFile, quality.coerceIn(50, 95))
+            if (outputFile.exists() && outputFile.length() > 0L) outputFile else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            canvasBitmap.recycle()
+        }
+    }
+
+    /**
      * Uses Android's built-in PdfRenderer to convert any user-picked PDF into crisp JPEG page files.
      */
     suspend fun renderPdfUriToImages(

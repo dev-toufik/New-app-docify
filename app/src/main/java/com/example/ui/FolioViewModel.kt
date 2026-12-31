@@ -108,7 +108,8 @@ data class PdfPreviewState(
     val title: String,
     val layoutLabel: String,
     val returnRoute: ScreenRoute,
-    val pageLayout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE
+    val pageLayout: PdfPageLayout = PdfPageLayout.ONE_PER_PAGE,
+    val isStandaloneViewer: Boolean = false
 )
 
 sealed interface UiEvent {
@@ -120,6 +121,7 @@ sealed interface UiEvent {
     data object LaunchGalleryPicker : UiEvent
     data object LaunchImagesToPdfPicker : UiEvent
     data object LaunchPdfImportPicker : UiEvent
+    data object LaunchPdfViewerPicker : UiEvent
     data class LaunchMlKitScanner(val pageLimit: Int, val forIdCard: Boolean, val targetDocumentId: Long?) : UiEvent
 }
 
@@ -860,17 +862,57 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun requestPdfViewer() {
+        _events.tryEmit(UiEvent.LaunchPdfViewerPicker)
+    }
+
+    fun openPdfInViewer(uri: Uri) {
+        viewModelScope.launch {
+            setBusy(true, "Opening PDF...")
+            val ctx = getApplication<Application>()
+            val staged = withContext(Dispatchers.IO) {
+                com.example.imaging.PdfValidator.stagePdfUri(ctx, uri, repository.stagingDir)
+            }
+            setBusy(false)
+            when (staged) {
+                is com.example.imaging.PdfOpenValidation.Invalid -> {
+                    _events.tryEmit(UiEvent.ShowMessage(staged.userMessage))
+                }
+                is com.example.imaging.PdfOpenValidation.Valid -> {
+                    _pdfPreviewState.value = PdfPreviewState(
+                        pdfFile = staged.file,
+                        title = staged.displayName.removeSuffix(".pdf").ifBlank { "PDF Document" },
+                        layoutLabel = "PDF Viewer",
+                        returnRoute = lastReturnTab,
+                        isStandaloneViewer = true
+                    )
+                    _route.value = ScreenRoute.PdfPreview
+                }
+            }
+        }
+    }
+
     fun onPdfPickedForImport(uri: Uri) {
         viewModelScope.launch {
             setBusy(true, "Importing PDF pages...")
             val ctx = getApplication<Application>()
-            val rendered = PdfExporter.renderPdfUriToImages(ctx, uri, repository.stagingDir, maxDimension = 1750)
-            if (rendered.isEmpty()) {
+            val validation = withContext(Dispatchers.IO) {
+                com.example.imaging.PdfValidator.stagePdfUri(ctx, uri, repository.stagingDir)
+            }
+            if (validation is com.example.imaging.PdfOpenValidation.Invalid) {
                 setBusy(false)
-                _events.tryEmit(UiEvent.ShowMessage("Could not open PDF (password-protected or unsupported)"))
+                _events.tryEmit(UiEvent.ShowMessage(validation.userMessage))
                 return@launch
             }
-            val title = queryDisplayName(ctx, uri)?.removeSuffix(".pdf") ?: "Imported PDF"
+            val valid = validation as com.example.imaging.PdfOpenValidation.Valid
+            val rendered = PdfExporter.renderPdfUriToImages(ctx, Uri.fromFile(valid.file), repository.stagingDir, maxDimension = 1750)
+            runCatching { valid.file.delete() }
+            if (rendered.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not import PDF pages (password-protected, corrupted, or unsupported format)."))
+                return@launch
+            }
+            val title = valid.displayName.removeSuffix(".pdf").ifBlank { "Imported PDF" }
             val docId = repository.createDocumentFromImages(
                 title = title,
                 imageFiles = rendered.map { it to "NONE" },
@@ -881,6 +923,12 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             setBusy(false)
             openDocument(docId)
             _events.tryEmit(UiEvent.ShowMessage("Imported ${rendered.size} PDF page(s)"))
+        }
+    }
+
+    fun returnToCropFromEnhance() {
+        if (_pendingEdit.value != null) {
+            _route.value = ScreenRoute.Crop
         }
     }
 
@@ -1627,6 +1675,66 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun shareCurrentPreviewPdf() {
         val state = _pdfPreviewState.value ?: return
         _events.tryEmit(UiEvent.ShareFile(state.pdfFile, "application/pdf", state.title))
+    }
+
+    fun shareDocumentAsLongImage(docId: Long) {
+        viewModelScope.launch {
+            val doc = repository.getDocument(docId) ?: return@launch
+            if (doc.pages.isEmpty()) {
+                _events.tryEmit(UiEvent.ShowMessage("Add at least one page before exporting a long image."))
+                return@launch
+            }
+            setBusy(true, "Stitching long image...")
+            val stem = sanitizeFileStem(doc.title)
+            val outFile = File(repository.exportsDir, "${stem}_long.jpg")
+            val result = PdfExporter.exportLongImage(doc.pages, outFile)
+            setBusy(false)
+            if (result != null) {
+                _events.tryEmit(UiEvent.ShareFile(result, "image/jpeg", "${doc.title} (Long Image)"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not generate long image for this document."))
+            }
+        }
+    }
+
+    fun shareCurrentPreviewAsLongImage() {
+        val state = _pdfPreviewState.value ?: return
+        viewModelScope.launch {
+            setBusy(true, "Creating long image from PDF...")
+            val ctx = getApplication<Application>()
+            val rendered = PdfExporter.renderPdfUriToImages(
+                ctx,
+                Uri.fromFile(state.pdfFile),
+                repository.stagingDir,
+                maxDimension = 1400
+            )
+            if (rendered.isEmpty()) {
+                setBusy(false)
+                _events.tryEmit(UiEvent.ShowMessage("Could not render PDF pages into a long image."))
+                return@launch
+            }
+            val fakePages = rendered.mapIndexed { idx, file ->
+                ScanPage(
+                    id = idx.toLong(),
+                    documentId = 0L,
+                    orderIndex = idx,
+                    rawImagePath = file.absolutePath,
+                    processedImagePath = file.absolutePath,
+                    quad = CropQuad.full(),
+                    filter = ScanFilter.ORIGINAL,
+                    clarity = 0f
+                )
+            }
+            val outFile = File(repository.exportsDir, "${sanitizeFileStem(state.title)}_long.jpg")
+            val result = PdfExporter.exportLongImage(fakePages, outFile)
+            rendered.forEach { runCatching { it.delete() } }
+            setBusy(false)
+            if (result != null) {
+                _events.tryEmit(UiEvent.ShareFile(result, "image/jpeg", "${state.title} (Long Image)"))
+            } else {
+                _events.tryEmit(UiEvent.ShowMessage("Could not generate long image."))
+            }
+        }
     }
 
     fun exportCurrentPreviewAsImage(asPng: Boolean) {

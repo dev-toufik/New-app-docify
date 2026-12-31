@@ -135,6 +135,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingPdfIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -209,6 +210,22 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingPdfIntent(intent)
+    }
+
+    private fun handleIncomingPdfIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            val mime = intent.type ?: contentResolver.getType(uri)
+            if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
+                viewModel.openPdfInViewer(uri)
             }
         }
     }
@@ -312,6 +329,12 @@ private fun DocifyAppRoot(
         if (uri != null) viewModel.onPdfPickedForImport(uri)
     }
 
+    val pdfViewerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.openPdfInViewer(uri)
+    }
+
     val mlKitScannerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -387,6 +410,9 @@ private fun DocifyAppRoot(
                 }
                 is UiEvent.LaunchPdfImportPicker -> {
                     pdfImportLauncher.launch(arrayOf("application/pdf"))
+                }
+                is UiEvent.LaunchPdfViewerPicker -> {
+                    pdfViewerLauncher.launch(arrayOf("application/pdf"))
                 }
                 is UiEvent.LaunchMlKitScanner -> {
                     val hostActivity = context as? Activity
@@ -535,6 +561,7 @@ private fun DocifyAppRoot(
                         onMoveDocumentToFolder = viewModel::moveDocumentToFolder,
                         onCreateFolder = viewModel::createFolder,
                         onDeleteFolder = viewModel::deleteFolder,
+                        onRenameFolder = viewModel::renameFolder,
                         onBulkDelete = viewModel::bulkDeleteDocuments,
                         onBulkMerge = { ids -> viewModel.mergeDocuments(ids, "Merged PDF") },
                         onExportDocument = viewModel::openExportSheet
@@ -547,6 +574,7 @@ private fun DocifyAppRoot(
                         onCopyText = { viewModel.copyTextToClipboard(it) },
                         onImagesToPdf = viewModel::requestImagesToPdf,
                         onImportPdf = viewModel::requestPdfImport,
+                        onOpenPdfViewer = viewModel::requestPdfViewer,
                         onMerge = viewModel::mergeDocuments,
                         onSplit = viewModel::splitDocument,
                         onCompress = viewModel::compressAndSharePdf,
@@ -697,7 +725,9 @@ private fun DocifyAppRoot(
                             onUndo = viewModel::undoEnhanceChange,
                             onRedo = viewModel::redoEnhanceChange,
                             onApplyToAllPages = viewModel::applyCurrentEnhanceToAllPages,
+                            onRotateLeft = { viewModel.rotatePendingPage(-90) },
                             onRotateRight = { viewModel.rotatePendingPage(90) },
+                            onOpenCrop = viewModel::returnToCropFromEnhance,
                             onResetToOriginal = viewModel::resetEnhancementsToOriginal,
                             onSavePage = viewModel::commitPendingPage,
                             onBack = viewModel::goBackFromSubScreen
@@ -770,6 +800,8 @@ private fun DocifyAppRoot(
                                 onSharePdf = viewModel::shareCurrentPreviewPdf,
                                 onExportJpg = { viewModel.exportCurrentPreviewAsImage(asPng = false) },
                                 onExportPng = { viewModel.exportCurrentPreviewAsImage(asPng = true) },
+                                onShareLongImage = viewModel::shareCurrentPreviewAsLongImage,
+                                isStandaloneViewer = preview.isStandaloneViewer,
                                 onBack = viewModel::goBackFromSubScreen
                             )
                         } else {
@@ -811,7 +843,8 @@ private fun DocifyAppRoot(
                                 onPrintPdf = { viewModel.printDocumentPdf(context, doc.id) },
                                 onMarkupPage = { p -> viewModel.openMarkupPage(doc.id, p.id) },
                                 onSignPage = { p -> viewModel.openSignatureStudio(doc.id, p.id) },
-                                onSetCategory = { cat -> viewModel.setDocumentCategory(doc.id, cat) }
+                                onSetCategory = { cat -> viewModel.setDocumentCategory(doc.id, cat) },
+                                onShareLongImage = { viewModel.shareDocumentAsLongImage(doc.id) }
                             )
                         } else if (documentsLoaded) {
                             LaunchedEffect(current.documentId) { viewModel.navigateToTab(ScreenRoute.Home) }

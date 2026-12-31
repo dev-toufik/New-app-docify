@@ -89,6 +89,7 @@ fun LibraryScreen(
     onMoveDocumentToFolder: (Long, Long?) -> Unit,
     onCreateFolder: (String) -> Unit,
     onDeleteFolder: (Long) -> Unit,
+    onRenameFolder: (Long, String) -> Unit = { _, _ -> },
     onBulkDelete: (List<Long>) -> Unit = {},
     onBulkMerge: (List<Long>) -> Unit = {},
     onExportDocument: (Long) -> Unit = {},
@@ -101,6 +102,8 @@ fun LibraryScreen(
     var renameText by remember { mutableStateOf("") }
     var docToDelete by remember { mutableStateOf<ScanDocument?>(null) }
     var docToMove by remember { mutableStateOf<ScanDocument?>(null) }
+    var folderToRename by remember { mutableStateOf<ScanFolder?>(null) }
+    var folderRenameText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<DocumentCategory?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<Long>() }
@@ -308,6 +311,16 @@ fun LibraryScreen(
                                             Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("${folder.name} (${folder.documentCount})", style = MaterialTheme.typography.labelLarge)
+                                            IconButton(onClick = {
+                                                folderToRename = folder
+                                                folderRenameText = folder.name
+                                            }) {
+                                                Icon(
+                                                    Icons.Outlined.DriveFileRenameOutline,
+                                                    contentDescription = "Rename folder",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                             IconButton(onClick = { onDeleteFolder(folder.id) }) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Remove folder", modifier = Modifier.size(16.dp))
                                             }
@@ -533,6 +546,34 @@ fun LibraryScreen(
                 }) { Text("Delete All", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") } }
+        )
+    }
+
+    folderToRename?.let { target ->
+        AlertDialog(
+            onDismissRequest = { folderToRename = null },
+            title = { Text("Rename Folder") },
+            text = {
+                OutlinedTextField(
+                    value = folderRenameText,
+                    onValueChange = { folderRenameText = it },
+                    label = { Text("Folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleaned = folderRenameText.trim()
+                        if (cleaned.isNotEmpty()) {
+                            onRenameFolder(target.id, cleaned)
+                        }
+                        folderToRename = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { folderToRename = null }) { Text("Cancel") } }
         )
     }
 }
