@@ -466,7 +466,7 @@ fun AboutScreen(
                                         icon = Icons.Outlined.StarOutline,
                                         title = stringResource(R.string.about_action_rate),
                                         subtitle = "Support Docify on Google Play",
-                                        accent = Color(0xFFD97706),
+                                        accent = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
                                         isDark = isDark,
                                         testTag = "about_rate_button",
                                         onClick = {
@@ -507,7 +507,7 @@ fun AboutScreen(
                                         } else {
                                             "Reach out on Instagram ${AboutConfig.INSTAGRAM_USERNAME}"
                                         },
-                                        accent = Color(0xFFDB2777),
+                                        accent = if (isDark) Color(0xFFF472B6) else Color(0xFFBE185D),
                                         isDark = isDark,
                                         testTag = "about_contact_button",
                                         onClick = {
@@ -529,7 +529,7 @@ fun AboutScreen(
                                         icon = Icons.Outlined.Description,
                                         title = stringResource(R.string.about_action_licenses),
                                         subtitle = "Libraries and technologies powering Docify",
-                                        accent = Color(0xFF4F46E5),
+                                        accent = if (isDark) Color(0xFF818CF8) else Color(0xFF4338CA),
                                         isDark = isDark,
                                         testTag = "about_licenses_button",
                                         onClick = { showLicensesDialog = true }
@@ -761,7 +761,7 @@ private fun DeveloperCreditGlassCard(
                         text = "AR",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = if (isDark) MaterialTheme.colorScheme.onPrimary else Color.White
                     )
                 }
 
@@ -864,15 +864,15 @@ private fun AboutGlassCard(
         if (isDark) {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xCC1E293B),
-                    Color(0xB30F172A)
+                    Color(0xFF203038),
+                    Color(0xFF1B2930)
                 )
             )
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xE8FFFFFF),
-                    Color(0xCCF4F7FB)
+                    Color(0xFFFFFFFF),
+                    Color(0xFFF8FAFC)
                 )
             )
         }
@@ -881,22 +881,22 @@ private fun AboutGlassCard(
         if (isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    Color(0x47FFFFFF),
-                    Color(0x14FFFFFF),
-                    Color(0x2E38BDF8)
+                    Color(0xFF3E5360),
+                    Color(0xFF344650),
+                    Color(0xFF265C52)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFFFFFFFF),
-                    Color(0x99CBD5E1),
-                    Color(0x80BAE6FD)
+                    Color(0xFFE2E8F0),
+                    Color(0xFFE2E8F0),
+                    Color(0xFFB6E8D8)
                 )
             )
         }
     }
-    val shadowColor = if (isDark) Color(0x4D000000) else Color(0x140F172A)
+    val shadowColor = if (isDark) Color(0x4D000000) else Color(0x1417212B)
 
     Box(
         modifier = modifier
@@ -985,7 +985,7 @@ private fun GlassRowDivider(
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = horizontalPadding),
         thickness = 0.75.dp,
-        color = if (isDark) Color(0x1FFFFFFF) else Color(0x1A0F172A)
+        color = MaterialTheme.colorScheme.outline
     )
 }
 

@@ -428,13 +428,13 @@ fun CropScreen(
 
         // Bottom clean slate tool deck
         Surface(
-            color = Color(0xFF1E293B),
+            color = com.example.ui.theme.SurfaceDark,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .border(
-                    width = 0.75.dp,
-                    color = Color(0xFF334155),
+                    width = 1.dp,
+                    color = com.example.ui.theme.BorderDark,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 )
         ) {

@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import com.example.ui.theme.docifySwitchColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -231,7 +232,7 @@ fun ExportSheet(
                                 .background(Color.White)
                                 .border(
                                     width = if (options.borderEnabled) 2.dp else 1.dp,
-                                    color = if (options.borderEnabled) Color(0xFF315A8C) else Color(0xFFCBD5E1),
+                                    color = if (options.borderEnabled) MaterialTheme.colorScheme.primary else Color(0xFFCBD5E1),
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .padding((options.marginPt / 4f).coerceIn(3f, 16f).dp)
@@ -276,7 +277,7 @@ fun ExportSheet(
                                     Text(
                                         text = "Page 1 of N",
                                         fontSize = 6.sp,
-                                        color = Color(0xFF687586),
+                                        color = Color(0xFF64748B),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                                     )
@@ -285,7 +286,7 @@ fun ExportSheet(
                             if (options.watermarkText.isNotBlank()) {
                                 Text(
                                     text = options.watermarkText,
-                                    color = Color(0xFF315A8C).copy(alpha = 0.25f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
                                     maxLines = 1,
@@ -307,18 +308,18 @@ fun ExportSheet(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Page borders", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = options.borderEnabled, onCheckedChange = { onOptionsChange(options.copy(borderEnabled = it)) })
+                        Switch(checked = options.borderEnabled, onCheckedChange = { onOptionsChange(options.copy(borderEnabled = it)) }, colors = docifySwitchColors())
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Page numbers (Page X of Y)", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = options.pageNumbersEnabled, onCheckedChange = { onOptionsChange(options.copy(pageNumbersEnabled = it)) })
+                        Switch(checked = options.pageNumbersEnabled, onCheckedChange = { onOptionsChange(options.copy(pageNumbersEnabled = it)) }, colors = docifySwitchColors())
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Searchable OCR text layer", style = MaterialTheme.typography.bodyMedium)
                             Text("Embed recognized text inside the PDF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = options.searchableOcr, onCheckedChange = { onOptionsChange(options.copy(searchableOcr = it)) })
+                        Switch(checked = options.searchableOcr, onCheckedChange = { onOptionsChange(options.copy(searchableOcr = it)) }, colors = docifySwitchColors())
                     }
 
                     OutlinedTextField(

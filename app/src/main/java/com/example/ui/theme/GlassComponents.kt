@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
@@ -82,17 +83,21 @@ fun GlassButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val isDark = LocalLiquidGlass.current.isDark
+    val primaryFill = if (isDark) MaterialTheme.colorScheme.primary else BrandButtonMid
+    val primaryInk = MaterialTheme.colorScheme.onPrimary
     val bgColor = when (style) {
-        GlassButtonStyle.PRIMARY -> BrandButtonMid.copy(alpha = if (enabled) 1f else 0.45f)
-        GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.surface
-        GlassButtonStyle.DESTRUCTIVE -> DangerCrimson.copy(alpha = if (enabled) 1f else 0.45f)
+        GlassButtonStyle.PRIMARY -> primaryFill.copy(alpha = if (enabled) 1f else 0.45f)
+        GlassButtonStyle.SECONDARY -> if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+        GlassButtonStyle.DESTRUCTIVE -> MaterialTheme.colorScheme.error.copy(alpha = if (enabled) 1f else 0.45f)
     }
     val borderColor = when (style) {
         GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.Transparent
         GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.outline
     }
     val textColor = when (style) {
-        GlassButtonStyle.PRIMARY, GlassButtonStyle.DESTRUCTIVE -> Color.White
+        GlassButtonStyle.PRIMARY -> primaryInk.copy(alpha = if (enabled) 1f else 0.6f)
+        GlassButtonStyle.DESTRUCTIVE -> MaterialTheme.colorScheme.onError.copy(alpha = if (enabled) 1f else 0.6f)
         GlassButtonStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f)
     }
 
@@ -107,7 +112,7 @@ fun GlassButton(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(
                     color = if (style == GlassButtonStyle.SECONDARY) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else Color.White.copy(alpha = 0.24f)
+                    else textColor.copy(alpha = 0.22f)
                 ),
                 onClick = onClick
             )
@@ -427,15 +432,18 @@ fun AnimatedScanButton(
     badge: @Composable (BoxScope.() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val isDark = LocalLiquidGlass.current.isDark
+    val containerFill = if (isDark) MaterialTheme.colorScheme.primary else BrandButtonMid
+    val contentInk = MaterialTheme.colorScheme.onPrimary
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 68.dp)
             .clip(shape)
-            .background(BrandButtonMid, shape)
+            .background(containerFill, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = Color.White.copy(alpha = 0.24f)),
+                indication = ripple(color = contentInk.copy(alpha = 0.22f)),
                 onClick = onClick
             )
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -445,13 +453,13 @@ fun AnimatedScanButton(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.16f)),
+                .background(contentInk.copy(alpha = if (isDark) 0.12f else 0.18f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.DocumentScanner,
                 contentDescription = null,
-                tint = Color.White,
+                tint = contentInk,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -461,12 +469,12 @@ fun AnimatedScanButton(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = contentInk
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.9f)
+                color = contentInk.copy(alpha = 0.86f)
             )
         }
         if (badge != null) {
@@ -474,3 +482,17 @@ fun AnimatedScanButton(
         }
     }
 }
+
+/**
+ * Shared high-contrast Switch colors ensuring both checked (emerald) and
+ * unchecked (visible slate thumb/track/border) states remain clear on dark and light cards.
+ */
+@Composable
+fun docifySwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+    uncheckedBorderColor = MaterialTheme.colorScheme.outline
+)

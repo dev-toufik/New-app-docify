@@ -81,11 +81,13 @@ import com.example.model.ScanFilter
 import com.example.model.ThemePreference
 import com.example.model.formatByteSize
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.docifySwitchColors
 import com.example.util.AboutActions
 import com.example.util.AboutConfig
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import com.google.firebase.auth.FirebaseUser
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -222,7 +224,11 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(checked = settings.autoCaptureEnabled, onCheckedChange = onAutoCaptureChange)
+                        Switch(
+                            checked = settings.autoCaptureEnabled,
+                            onCheckedChange = onAutoCaptureChange,
+                            colors = docifySwitchColors()
+                        )
                     }
                     HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     Text("Default Filter", style = MaterialTheme.typography.labelLarge)
@@ -263,6 +269,7 @@ fun SettingsScreen(
                             checked = settings.appLockEnabled,
                             enabled = deviceAuthAvailable || settings.appLockEnabled,
                             onCheckedChange = onAppLockChange,
+                            colors = docifySwitchColors(),
                             modifier = Modifier.testTag("app_lock_switch")
                         )
                     }
@@ -302,7 +309,12 @@ fun SettingsScreen(
                     Slider(
                         value = settings.defaultPdfQuality.toFloat(),
                         onValueChange = { onDefaultPdfQualityChange(it.toInt()) },
-                        valueRange = 40f..95f
+                        valueRange = 40f..95f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -313,7 +325,11 @@ fun SettingsScreen(
                             Text("Searchable OCR layer in PDF", style = MaterialTheme.typography.titleSmall)
                             Text("Embed invisible text so exported PDFs can be searched", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = settings.searchableOcrPdf, onCheckedChange = onSearchableOcrChange)
+                        Switch(
+                            checked = settings.searchableOcrPdf,
+                            onCheckedChange = onSearchableOcrChange,
+                            colors = docifySwitchColors()
+                        )
                     }
                 }
             }
@@ -446,7 +462,7 @@ private fun SettingsCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             }
             content()
         }
@@ -585,7 +601,8 @@ fun CloudBackupScreen(
                                 Switch(
                                     checked = settings.autoBackupEnabled,
                                     enabled = settings.backupConsentGiven,
-                                    onCheckedChange = onAutoBackupChange
+                                    onCheckedChange = onAutoBackupChange,
+                                    colors = docifySwitchColors()
                                 )
                             }
                         }

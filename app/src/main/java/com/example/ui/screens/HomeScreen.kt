@@ -451,8 +451,12 @@ fun HomeScreen(
                                 onClick = onScanDocument,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = BrandButtonMid,
-                                    contentColor = Color.White
+                                    containerColor = if (com.example.ui.theme.LocalLiquidGlass.current.isDark) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        BrandButtonMid
+                                    },
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {

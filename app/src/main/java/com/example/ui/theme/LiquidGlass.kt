@@ -298,10 +298,11 @@ fun LiquidGlassFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val fabBg = if (LocalLiquidGlass.current.isDark) MaterialTheme.colorScheme.primary else BrandButtonMid
     FloatingActionButton(
         onClick = onClick,
-        containerColor = BrandButtonMid,
-        contentColor = Color.White,
+        containerColor = fabBg,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         shape = RoundedCornerShape(16.dp),
         elevation = FloatingActionButtonDefaults.elevation(
             defaultElevation = 3.dp,

@@ -228,13 +228,13 @@ fun EnhanceScreen(
 
         // Clean slate controls panel
         Surface(
-            color = Color(0xFF1E293B),
+            color = com.example.ui.theme.SurfaceDark,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .border(
-                    width = 0.75.dp,
-                    color = Color(0xFF334155),
+                    width = 1.dp,
+                    color = com.example.ui.theme.BorderDark,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 )
         ) {
@@ -254,10 +254,10 @@ fun EnhanceScreen(
                             onClick = { onSelectFilter(filter) },
                             interactionSource = chipInteraction,
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) TrustTeal else Color.White.copy(alpha = 0.08f),
+                            color = if (selected) com.example.ui.theme.ScannerAccentLight else com.example.ui.theme.SurfaceHighDark,
                             border = BorderStroke(
                                 if (selected) 1.dp else 0.75.dp,
-                                if (selected) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.16f)
+                                if (selected) com.example.ui.theme.ScannerAccentLight else com.example.ui.theme.BorderDark
                             ),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -267,7 +267,7 @@ fun EnhanceScreen(
                             Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = filter.displayLabel,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.9f),
+                                    color = if (selected) com.example.ui.theme.OnPrimaryDark else com.example.ui.theme.InkDark,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 )
@@ -375,7 +375,10 @@ fun EnhanceScreen(
                         onClick = onSavePage,
                         enabled = !isProcessing,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = TrustTeal, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = com.example.ui.theme.ScannerAccentLight,
+                            contentColor = com.example.ui.theme.OnPrimaryDark
+                        ),
                         modifier = Modifier.weight(1.3f).heightIn(min = 50.dp).testTag("save_page_button")
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(20.dp))

@@ -75,6 +75,7 @@ import com.example.ui.components.rememberImageRequest
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassButtonStyle
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.docifySwitchColors
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -736,7 +737,8 @@ fun IdCardPreviewScreen(
                                 Text("Show card border", style = MaterialTheme.typography.bodyMedium)
                                 Switch(
                                     checked = session.showBorder,
-                                    onCheckedChange = onBorderToggle
+                                    onCheckedChange = onBorderToggle,
+                                    colors = docifySwitchColors()
                                 )
                             }
                         }
@@ -903,8 +905,8 @@ private fun IdPreviewThumb(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFFF1F5F9),
-        border = if (showBorder) BorderStroke(1.dp, Color(0xFF94A3B8)) else null,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = if (showBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         modifier = modifier.aspectRatio(1.586f)
     ) {
         Box(contentAlignment = Alignment.Center) {

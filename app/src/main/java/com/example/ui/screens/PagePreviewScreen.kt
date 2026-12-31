@@ -193,7 +193,7 @@ fun PagePreviewScreen(
                                 Icon(
                                     imageVector = if (currentPage.isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                                     contentDescription = "Bookmark page",
-                                    tint = if (currentPage.isBookmarked) Color(0xFF60A5FA) else Color.White
+                                    tint = if (currentPage.isBookmarked) com.example.ui.theme.ScannerAccentLight else Color.White
                                 )
                             }
                         }
@@ -239,7 +239,7 @@ fun PagePreviewScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .border(
                                         width = if (active) 2.dp else 1.dp,
-                                        color = if (active) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.35f),
+                                        color = if (active) com.example.ui.theme.ScannerAccentLight else Color.White.copy(alpha = 0.35f),
                                         shape = RoundedCornerShape(8.dp)
                                     )
                                     .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
@@ -255,7 +255,7 @@ fun PagePreviewScreen(
                                     Icon(
                                         Icons.Rounded.Bookmark,
                                         contentDescription = "Bookmarked",
-                                        tint = Color(0xFF60A5FA),
+                                        tint = com.example.ui.theme.ScannerAccentLight,
                                         modifier = Modifier.size(14.dp).align(Alignment.TopEnd).padding(2.dp)
                                     )
                                 }

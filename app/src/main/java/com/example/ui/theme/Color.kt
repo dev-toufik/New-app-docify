@@ -2,64 +2,65 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// --- Docify Modern White & Mint-Green Scanner Color System ---
+// --- Docify Premium Slate & Emerald Color System ---
 
-// Light Mode (clean crisp white cards, soft mint-tinted neutral canvas, fresh emerald-mint accent)
-val CanvasLight = Color(0xFFF4F8F6)          // Soft mint-neutral background
+// Light Mode (clean crisp white cards, cool slate canvas, high-contrast emerald accent)
+val CanvasLight = Color(0xFFF5F7FA)          // Main light background
 val SurfaceWhite = Color(0xFFFFFFFF)         // Crisp white cards & surfaces
-val SurfaceMutedLight = Color(0xFFEAF2EE)    // Subtle container tint
-val SurfaceSubtleLight = Color(0xFFF4F8F6)
-val InkPrimary = Color(0xFF13221D)           // Deep charcoal-forest primary text
-val NavyDeep = Color(0xFF4F6B61)             // Secondary accent slate-green
-val SlateSecondary = Color(0xFF5A7068)       // Secondary readable text
-val BorderLight = Color(0xFFDDE7E2)          // Crisp subtle divider/border
-val BorderSubtleLight = Color(0xFFE5EEE9)
+val SurfaceMutedLight = Color(0xFFEDF2F7)    // Elevated/muted container tint
+val SurfaceSubtleLight = Color(0xFFF5F7FA)
+val InkPrimary = Color(0xFF17212B)           // Primary readable text
+val NavyDeep = Color(0xFF475569)             // Deep slate accent
+val SlateSecondary = Color(0xFF64748B)       // Secondary readable text
+val BorderLight = Color(0xFFE2E8F0)          // Crisp divider/border
+val BorderSubtleLight = Color(0xFFE2E8F0)
 
-// Primary Mint-Emerald (Light Mode)
-val DocifyBlue = Color(0xFF009E73)           // Signature mint-emerald primary
-val DocifyBlueDark = Color(0xFF007B59)       // Deep emerald hover/pressed
-val DocifyBlueSoft = Color(0xFFE2F5EE)       // Soft mint container tint
-val OnDocifyBlueSoft = Color(0xFF004F39)     // High-contrast text on mint container
+// Primary Emerald (Light Mode)
+val DocifyBlue = Color(0xFF009B70)           // Signature emerald accent
+val DocifyBlueDark = Color(0xFF007D59)       // Deep emerald hover/pressed
+val DocifyBlueSoft = Color(0xFFDFF5EC)       // Soft emerald container tint
+val OnDocifyBlueSoft = Color(0xFF004D37)     // High-contrast text on emerald container
 
 // Semantic Status (Light Mode)
-val SuccessGreen = Color(0xFF059669)
-val SuccessGreenSoft = Color(0xFFE3F6EF)
-val OnSuccessGreenSoft = Color(0xFF065F46)
-val WarningAmber = Color(0xFFB46B24)
-val WarningAmberSoft = Color(0xFFFAF0E4)
-val DangerCrimson = Color(0xFFC44747)
-val DangerCrimsonSoft = Color(0xFFF9EAEA)
-val OnDangerCrimsonSoft = Color(0xFF7D2A2A)
+val SuccessGreen = Color(0xFF008F67)
+val SuccessGreenSoft = Color(0xFFE2F6EF)
+val OnSuccessGreenSoft = Color(0xFF064E3B)
+val WarningAmber = Color(0xFFB45309)
+val WarningAmberSoft = Color(0xFFFEF3C7)
+val DangerCrimson = Color(0xFFC83A3A)
+val DangerCrimsonSoft = Color(0xFFFDECEC)
+val OnDangerCrimsonSoft = Color(0xFF7F1D1D)
 
-// Dark Mode (deep obsidian-forest canvas with luminous mint accents)
-val CanvasDark = Color(0xFF0D1513)           // Deep calm dark background
-val SurfaceDark = Color(0xFF15201D)          // Elevated card surface
-val SurfaceVariantDark = Color(0xFF1E2D29)   // Secondary surface
-val SurfaceHighDark = Color(0xFF1E2D29)
-val InkDark = Color(0xFFECF5F1)              // Crisp readable off-white text
-val SlateDark = Color(0xFFA7BDB4)            // Secondary text
-val BorderDark = Color(0xFF283A34)           // Subtle dark border
+// Dark Mode (high-contrast slate canvas, distinct cards, luminous emerald accent)
+val CanvasDark = Color(0xFF101820)           // Main dark background
+val SurfaceDark = Color(0xFF1B2930)          // Card background
+val SurfaceVariantDark = Color(0xFF24343D)   // Elevated surfaces
+val SurfaceHighDark = Color(0xFF24343D)
+val InkDark = Color(0xFFF1F5F9)              // Main readable text
+val SlateDark = Color(0xFFAAB7C2)            // Secondary readable text
+val BorderDark = Color(0xFF344650)           // Crisp borders and dividers
 
-val DocifyBlueLight = Color(0xFF34D399)      // Luminous mint accent (Dark Mode)
-val BlueContainerDark = Color(0xFF133A2E)    // Deep emerald container
-val OnBlueContainerDark = Color(0xFFD1FAE5)  // Bright mint-white on container
-val SuccessGreenDark = Color(0xFF6EE7B7)
-val DangerRedDark = Color(0xFFE58B8B)
+val DocifyBlueLight = Color(0xFF00C78A)      // Primary emerald accent (Dark Mode)
+val OnPrimaryDark = Color(0xFF0A1A14)        // High-contrast dark text on #00C78A (8.4:1)
+val BlueContainerDark = Color(0xFF103D31)    // Selected emerald container (Dark Mode)
+val OnBlueContainerDark = Color(0xFF8EF5CF)  // High-contrast mint text on container
+val SuccessGreenDark = Color(0xFF34D399)
+val DangerRedDark = Color(0xFFF87171)
 
-// Primary CTA Button Colors (crisp mint-emerald gradient with white text)
-val BrandButtonStart = Color(0xFF00A878)
-val BrandButtonMid = Color(0xFF009E73)
-val BrandButtonEnd = Color(0xFF007B59)
+// Primary CTA Button Colors (accessible emerald fill in Light Mode with white text)
+val BrandButtonStart = Color(0xFF009B70)
+val BrandButtonMid = Color(0xFF008560)
+val BrandButtonEnd = Color(0xFF007252)
 val DestructiveButtonEnd = Color(0xFFA93939)
 
-// Camera / Crop / Enhance Studio Canvas (neutral dark obsidian)
-val StudioVoid = Color(0xFF0D1513)
-val StudioScrim = Color(0x990D1513)
-val StudioGlass = Color(0xD915201D)
-val StudioBorder = Color(0x33FFFFFF)
-val ScannerAccentLight = Color(0xFF34D399)
+// Camera / Crop / Enhance Studio Canvas (aligned to dark slate palette)
+val StudioVoid = Color(0xFF101820)
+val StudioScrim = Color(0x99101820)
+val StudioGlass = Color(0xE61B2930)
+val StudioBorder = Color(0xFF344650)
+val ScannerAccentLight = Color(0xFF00C78A)
 
-// Compatibility aliases mapped cleanly to mint-green scanner palette
+// Compatibility aliases mapped cleanly to emerald scanner palette
 val DocifyTeal = DocifyBlue
 val DocifyTealDark = DocifyBlueDark
 val DocifyTealSoft = DocifyBlueSoft
@@ -71,8 +72,8 @@ val AccentEmerald = SuccessGreen
 val AccentEmeraldSoft = SuccessGreenSoft
 val OnAccentEmeraldSoft = OnSuccessGreenSoft
 val AccentEmeraldLight = SuccessGreenDark
-val EmeraldContainerDark = Color(0xFF133A2E)
-val OnEmeraldContainerDark = Color(0xFFD1FAE5)
+val EmeraldContainerDark = Color(0xFF133D32)
+val OnEmeraldContainerDark = Color(0xFFA7F3D0)
 val TrustTeal = DocifyBlue
 val TrustTealSoft = DocifyBlueSoft
 val OnTrustTealSoft = OnDocifyBlueSoft

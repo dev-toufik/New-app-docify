@@ -1001,7 +1001,7 @@ private fun LiveScannerOverlay(
             val tr = mapped[1]
             val br = mapped[2]
             val bl = mapped[3]
-            val outlineColor = if (confidence >= 0.50f) Color(0xFF73B798) else ScannerAccentLight
+            val outlineColor = if (confidence >= 0.50f) ScannerAccentLight else Color(0xFF34D399)
 
             val path = Path().apply {
                 moveTo(tl.x, tl.y)
