@@ -79,6 +79,7 @@ sealed interface ScreenRoute {
     data object Tools : ScreenRoute
     data object Settings : ScreenRoute
     data object Backup : ScreenRoute
+    data object About : ScreenRoute
     data object ImageTools : ScreenRoute
     data object AudioEditor : ScreenRoute
     data object Converter : ScreenRoute
@@ -306,6 +307,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openAboutScreen() { _route.value = ScreenRoute.About }
+
     fun openImageTools() { _route.value = ScreenRoute.ImageTools }
     fun openAudioEditor() { _route.value = ScreenRoute.AudioEditor }
     fun openConverter() { _route.value = ScreenRoute.Converter }
@@ -322,6 +325,7 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     fun goBackFromSubScreen() {
         _route.value = when (val current = _route.value) {
             is ScreenRoute.Backup -> ScreenRoute.Settings
+            is ScreenRoute.About -> ScreenRoute.Settings
             is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> lastReturnTab
             is ScreenRoute.OcrEditor -> ScreenRoute.Document(current.documentId)
             is ScreenRoute.Watermark -> ScreenRoute.Document(current.documentId)

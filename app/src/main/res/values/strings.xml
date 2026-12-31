@@ -63,4 +63,19 @@
     <string name="cd_rotate_left">Rotate left</string>
     <string name="cd_rotate_right">Rotate right</string>
     <string name="cd_empty_illustration">Stacked paper sheets ready to scan</string>
+    <string name="about_title">About Docify</string>
+    <string name="about_tagline">Smart Document Scanner</string>
+    <string name="about_developer_card_heading">Created &amp; Developed by</string>
+    <string name="about_developer_role">Independent App Developer</string>
+    <string name="about_connect_instagram">Connect with the Developer on Instagram</string>
+    <string name="about_instagram_username">\@x_anisur_1.18</string>
+    <string name="about_copyright">© 2026 Anisur Rahaman</string>
+    <string name="about_footer">Made with passion by Anisur Rahaman</string>
+    <string name="about_cd_logo">Docify app logo</string>
+    <string name="about_cd_instagram">Open Anisur Rahaman on Instagram</string>
+    <string name="about_action_share">Share Docify</string>
+    <string name="about_action_rate">Rate This App</string>
+    <string name="about_action_privacy">Privacy Policy</string>
+    <string name="about_action_contact">Contact Developer</string>
+    <string name="about_action_licenses">Open Source &amp; Third-Party Licenses</string>
 </resources>

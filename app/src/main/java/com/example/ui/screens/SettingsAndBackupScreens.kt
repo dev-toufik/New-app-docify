@@ -59,8 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,8 +81,9 @@ import com.example.model.ScanFilter
 import com.example.model.ThemePreference
 import com.example.model.formatByteSize
 import com.example.ui.theme.GlassCard
+import com.example.util.AboutActions
+import com.example.util.AboutConfig
 import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Slider
 import com.google.firebase.auth.FirebaseUser
@@ -105,12 +109,12 @@ fun SettingsScreen(
     onDefaultImageFormatChange: (ExportFormat) -> Unit = {},
     onDefaultPdfQualityChange: (Int) -> Unit = {},
     onSearchableOcrChange: (Boolean) -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val versionInfo = remember(context) { AboutActions.getAppVersionInfo(context) }
     var confirmClearLocal by remember { mutableStateOf(false) }
-    var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showLicensesDialog by remember { mutableStateOf(false) }
-    var showAboutDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -336,20 +340,51 @@ fun SettingsScreen(
             }
         }
 
-        // About & Legal
+        // About & Developer Credit
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("About Docify")
-                SettingsCard("Docify v1.0 · Free Edition", Icons.Outlined.Info) {
-                    Text(
-                        "100% free document scanner and PDF toolkit. No subscriptions, paywalls, or ads.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { showPrivacyDialog = true }) { Text("Privacy Policy") }
-                        TextButton(onClick = { showLicensesDialog = true }) { Text("Licenses") }
-                        TextButton(onClick = { showAboutDialog = true }) { Text("About") }
+                GlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_about_screen_card")
+                        .clickable(onClick = onOpenAbout)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp)
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_docify_logo),
+                            contentDescription = "Docify logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${AboutConfig.APP_NAME} · ${AboutConfig.APP_TAGLINE}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${versionInfo.displayLabel} · by ${AboutConfig.DEVELOPER_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open About Docify",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -382,71 +417,6 @@ fun SettingsScreen(
                 }) { Text("Delete All", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmClearLocal = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyDialog = false },
-            title = { Text("Privacy Policy") },
-            text = {
-                Text(
-                    "All scans, OCR recognition, image edits, signatures, watermarks, audio edits, and PDF exports run strictly on your device. " +
-                        "Documents never leave your phone unless you explicitly share them or opt into Google Sign-In cloud backup. " +
-                        "Sensitive ID cards are excluded from automatic backup.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
-            confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") } }
-        )
-    }
-
-    if (showLicensesDialog) {
-        AlertDialog(
-            onDismissRequest = { showLicensesDialog = false },
-            title = { Text("Open-Source Licenses") },
-            text = {
-                Text(
-                    "Docify uses:\n• Android Jetpack Compose & Material 3 (Apache 2.0)\n• CameraX & Room (Apache 2.0)\n" +
-                        "• Coil Image Loader (Apache 2.0)\n• Google ML Kit Text Recognition (On-Device)\n" +
-                        "• Firebase Auth & Firestore (Optional Backup)\n• Jetpack Credential Manager & Biometric",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
-            confirmButton = { TextButton(onClick = { showLicensesDialog = false }) { Text("Close") } }
-        )
-    }
-
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            title = { Text("About Docify") },
-            text = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        color = Color.White,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.size(120.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_docify_logo_full),
-                            contentDescription = "Docify logo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(8.dp)
-                        )
-                    }
-                    Text(
-                        "Docify — Scan. Clean. Save.\nVersion 1.0 (Free Edition)\n\n" +
-                            "A fast, private, completely free Android document scanner and PDF toolkit built with Kotlin & Jetpack Compose.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("Close") } }
         )
     }
 }

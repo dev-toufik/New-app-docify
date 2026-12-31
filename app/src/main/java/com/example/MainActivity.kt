@@ -78,6 +78,7 @@ import com.example.security.AppLockHelper
 import com.example.ui.FolioViewModel
 import com.example.ui.ScreenRoute
 import com.example.ui.UiEvent
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AudioEditorScreen
 import com.example.ui.screens.CameraScreen
 import com.example.ui.screens.CloudBackupScreen
@@ -434,6 +435,7 @@ private fun DocifyAppRoot(
         is ScreenRoute.Tools -> 2
         is ScreenRoute.Settings -> 3
         is ScreenRoute.Backup -> 10
+        is ScreenRoute.About -> 10
         is ScreenRoute.ImageTools, is ScreenRoute.AudioEditor, is ScreenRoute.Converter, is ScreenRoute.Compressor -> 11
         is ScreenRoute.IdCardSetup -> 12
         is ScreenRoute.IdCardPreview -> 13
@@ -614,7 +616,13 @@ private fun DocifyAppRoot(
                         onDefaultScanQualityChange = viewModel::setDefaultScanQuality,
                         onDefaultImageFormatChange = viewModel::setDefaultImageFormat,
                         onDefaultPdfQualityChange = viewModel::setDefaultPdfQuality,
-                        onSearchableOcrChange = viewModel::setSearchableOcrPdf
+                        onSearchableOcrChange = viewModel::setSearchableOcrPdf,
+                        onOpenAbout = viewModel::openAboutScreen
+                    )
+
+                    is ScreenRoute.About -> AboutScreen(
+                        onBack = viewModel::goBackFromSubScreen,
+                        onShowMessage = onShowToast
                     )
 
                     is ScreenRoute.Backup -> CloudBackupScreen(
