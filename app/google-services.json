@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "935392646273",
+    "project_id": "docify-19c4a",
+    "storage_bucket": "docify-19c4a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:935392646273:android:68703c5ec0f114c406a980",
+        "android_client_info": {
+          "package_name": "Dev.Ani"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "935392646273-13uv21k4000qa2i45ht44m6g6pgrkl01.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxA7ON8AJrZPixSpXI8TkQ5pHzbNKl6j8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "935392646273-13uv21k4000qa2i45ht44m6g6pgrkl01.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
